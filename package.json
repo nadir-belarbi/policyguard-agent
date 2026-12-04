@@ -1,0 +1,29 @@
+{
+  "name": "policyguard-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "verify": "npm run typecheck && npm test",
+    "verify:ens": "tsx src/scripts/verify-ens.ts",
+    "verify:uniswap": "tsx src/scripts/verify-uniswap.ts",
+    "verify:bloxchain": "tsx src/scripts/verify-bloxchain.ts",
+    "setup:bloxchain": "tsx src/scripts/setup-bloxchain.ts",
+    "verify:all": "tsx src/scripts/verify-all.ts",
+    "demo:policy": "tsx src/scripts/run-policy-demo.ts",
+    "dashboard": "tsx src/dashboard/server.ts"
+  },
+  "dependencies": {
+    "@bloxchain/contracts": "2.0.0",
+    "@bloxchain/sdk": "2.0.2",
+    "dotenv": "^18.0.10",
+    "tsx": "^4.23.15",
+    "viem": "^2.58.8"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
