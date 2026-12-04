@@ -8,3 +8,7 @@ This project uses a spec-driven workflow where I (Nadir Belarbi) define the arch
 
 ## Milestone Log
 - **Commit 1 (`SPEC.md`, `AI_USAGE.md`):** Written and structured by me before any application code generation.
+- **Phase 1 (Core Sepolia Verification Layer):** Scaffolded Node.js + TypeScript project (`@bloxchain/sdk@2.0.2`, `@bloxchain/contracts@2.0.0`, `viem`, `dotenv`, `tsx`), implemented `src/core/ens.ts`, `src/core/uniswap.ts`, `src/core/bloxchain.ts`, `src/core/env.ts`, verification CLIs (`verify:ens`, `verify:uniswap`, `verify:bloxchain`), and unit tests.
+- **Phase 2 (Agent Policy Engine & Guardrail Proof):** Implemented `src/agent/policyEngine.ts` (`evaluateSwapPolicy`, `prepareBloxchainGuardCall`, `processProposedSwap`, `executeOrSimulateWithBloxchain`) and `src/scripts/run-policy-demo.ts` generating `artifacts/demo-run.json` against live Sepolia ENS + Uniswap V3.
+- **Phase 3 (Judge Dashboard, Verification Suite & Docs):** Built local Judge Console (`src/dashboard/server.ts`, `src/dashboard/public/index.html`), added `npm run verify:all` (`src/scripts/verify-all.ts`), expanded unit and dashboard integration tests, and wrote `README.md` and `DEMO_SCRIPT.md`.
+- **Phase 4 (Live Sepolia Deployment, Guardrail Setup & Deep Hardening):** Implemented `src/scripts/setup-bloxchain.ts` to deploy and configure `BasicAccount` (`0x45C1c19fB1e109c9841D691a30FD672CA38e94EF`) on Sepolia, fixed audit findings across `env.ts`, `bloxchain.ts`, `policyEngine.ts`, `dashboard/`, and CLI scripts, and verified all 26 tests + live Sepolia transactions.

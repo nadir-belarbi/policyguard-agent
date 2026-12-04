@@ -1,0 +1,127 @@
+{
+  "generatedAt": "2026-12-04T09:37:50.943Z",
+  "network": "ethereum-sepolia",
+  "chainId": 11155111,
+  "executionMode": "live",
+  "ens": {
+    "name": "policyguard-nadir.eth",
+    "resolvedAddress": "0x3a4186184d48b04c5529455D3CE946613329b6C5",
+    "etherscanUrl": "https://sepolia.etherscan.io/address/0x3a4186184d48b04c5529455D3CE946613329b6C5",
+    "policy": {
+      "maxSwapWei": "10000000000000000",
+      "slippageBps": 100,
+      "allowedRouter": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+      "description": "Autonomous Uniswap V3 swap agent governed by Bloxchain on-chain guardrails"
+    }
+  },
+  "contracts": {
+    "uniswapV3Factory": "0x0227628f3F023bb0B980b67D528571c95c6DaC1c",
+    "uniswapV3QuoterV2": "0xEd1f6473345F45b75F8179591dd5bA1888cf2FB3",
+    "uniswapV3SwapRouter02": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+    "bloxchainGovernedAccount": "0x45C1c19fB1e109c9841D691a30FD672CA38e94EF",
+    "bloxchainAccountEtherscanUrl": "https://sepolia.etherscan.io/address/0x45C1c19fB1e109c9841D691a30FD672CA38e94EF"
+  },
+  "bloxchainAccount": {
+    "initialized": true,
+    "owner": "0x3a4186184d48b04c5529455D3CE946613329b6C5",
+    "recovery": "0xCb334C0909cAd7EBb59C77E2702dc33462ca87F3",
+    "broadcasters": [
+      "0x40698677b7B3bdcd960052df05bAd7A83D0858Db"
+    ],
+    "timeLockPeriodSec": "86400",
+    "signerAddress": "0x3a4186184d48b04c5529455D3CE946613329b6C5",
+    "signerRoles": [
+      {
+        "roleHash": "0xb19546dff01e856fb3f010c267a7b1c60363cf8a4664e21cc89c26224620214e",
+        "roleName": "OWNER_ROLE"
+      }
+    ],
+    "interfaces": {
+      "secureOwnable": true,
+      "runtimeRBAC": true,
+      "guardController": true
+    }
+  },
+  "scenarios": [
+    {
+      "scenario": "ALLOWED_TRADE",
+      "decision": "ALLOW",
+      "violations": [],
+      "proposedSwap": {
+        "tokenIn": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
+        "tokenOut": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+        "fee": 3000,
+        "amountInWei": "1000000000000000",
+        "routerAddress": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+        "recipient": "0x3a4186184d48b04c5529455D3CE946613329b6C5"
+      },
+      "quote": {
+        "poolAddress": "0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50",
+        "amountOut": "47047567",
+        "amountOutMinimum": "46577091",
+        "gasEstimate": "97316",
+        "poolEtherscanUrl": "https://sepolia.etherscan.io/address/0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50"
+      },
+      "bloxchainCall": {
+        "target": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E",
+        "value": "0",
+        "functionSelector": "0x04e45aaf",
+        "gasLimit": "300000",
+        "operationType": "0xeeb7406de275528a8c3e79965e4991f35f388c6d0f8cce4bba477b90742e360b",
+        "calldataBytes": 228
+      },
+      "guardOutcome": {
+        "mode": "live",
+        "accountAddress": "0x45C1c19fB1e109c9841D691a30FD672CA38e94EF",
+        "action": "EXECUTED_TIMELOCK_REQUEST",
+        "txHash": "0xaeb917211b4fbfc5fe04cb056ded9ce96ab13eee1efd46e720d2c61523b7f193",
+        "blockNumber": "12268729",
+        "gasUsed": "1996992",
+        "etherscanUrl": "https://sepolia.etherscan.io/tx/0xaeb917211b4fbfc5fe04cb056ded9ce96ab13eee1efd46e720d2c61523b7f193",
+        "note": "Submitted and confirmed allowed swap request to Bloxchain GuardController.executeWithTimeLock on Sepolia."
+      }
+    },
+    {
+      "scenario": "BLOCKED_TRADE",
+      "decision": "BLOCK",
+      "violations": [
+        {
+          "code": "EXCEEDS_MAX_SWAP_WEI",
+          "message": "Swap amount 50000000000000000 wei exceeds ENS maxSwapWei cap of 10000000000000000 wei.",
+          "actual": "50000000000000000",
+          "limitOrExpected": "10000000000000000"
+        },
+        {
+          "code": "UNAUTHORIZED_ROUTER",
+          "message": "Proposed router 0x000000000000000000000000000000000000dEaD does not match ENS allowedRouter 0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E.",
+          "actual": "0x000000000000000000000000000000000000dEaD",
+          "limitOrExpected": "0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E"
+        }
+      ],
+      "proposedSwap": {
+        "tokenIn": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
+        "tokenOut": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+        "fee": 3000,
+        "amountInWei": "50000000000000000",
+        "routerAddress": "0x000000000000000000000000000000000000dEaD",
+        "recipient": "0x3a4186184d48b04c5529455D3CE946613329b6C5"
+      },
+      "quote": null,
+      "bloxchainCall": {
+        "target": "0x000000000000000000000000000000000000dEaD",
+        "value": "0",
+        "functionSelector": "0x04e45aaf",
+        "gasLimit": "300000",
+        "operationType": "0xeeb7406de275528a8c3e79965e4991f35f388c6d0f8cce4bba477b90742e360b",
+        "calldataBytes": 228
+      },
+      "guardOutcome": {
+        "mode": "live",
+        "accountAddress": "0x45C1c19fB1e109c9841D691a30FD672CA38e94EF",
+        "action": "REJECTED_ON_CHAIN",
+        "revertReason": "TargetNotWhitelisted: TargetNotWhitelisted: Target 0x000000000000000000000000000000000000dEaD is not whitelisted for function selector 0x04e45aaf",
+        "note": "Bloxchain GuardController rejected the unauthorized/unwhitelisted execution on-chain as expected."
+      }
+    }
+  ]
+}

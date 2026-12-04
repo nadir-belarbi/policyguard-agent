@@ -1,0 +1,34 @@
+# PolicyGuard Agent — 2-Minute Demo Script
+
+**Target Duration:** 2:00 (one take)
+
+---
+
+### 0:00 – 0:25 | Hook & Problem
+- **Say:** "Autonomous DeFi agents usually hold raw private keys—if a prompt injection or bug tells the agent to drain funds or call a malicious router, nothing stops it. **PolicyGuard Agent** solves this by putting risk rules in **ENS** on Sepolia, market quoting on **Uniswap V3**, and hard execution guardrails on-chain with **Bloxchain Protocol**."
+
+### 0:25 – 1:00 | Live Terminal Verification (`verify:all`)
+- **Run:**
+  ```bash
+  npm run verify:all
+  ```
+- **Show & Say:**
+  1. "TypeScript and all 26 unit/integration tests pass."
+  2. "`verify:ens` resolves `policyguard-nadir.eth` (`0x3a4186184d48b04c5529455D3CE946613329b6C5`) live on Sepolia—reading `max_swap_wei` (0.01 ETH), `slippage_bps` (100 bps), and `allowed_router` (`SwapRouter02`: `0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E`) with zero hardcoded fallbacks."
+  3. "`verify:uniswap` checks the Sepolia WETH/USDC pool (`0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50`) on Factory, quotes via `QuoterV2`, and encodes `SwapRouter02` calldata (`0x04e45aaf`)."
+  4. "`demo:policy` runs in `live` mode against our Bloxchain governed account `0x45C1c19fB1e109c9841D691a30FD672CA38e94EF`, confirms the allowed `executeWithTimeLock` transaction (`0xaeb917211b4fbfc5fe04cb056ded9ce96ab13eee1efd46e720d2c61523b7f193`), and proves the blocked swap reverts on-chain with `TargetNotWhitelisted`."
+
+### 1:00 – 1:40 | Judge Console Dashboard (`npm run dashboard`)
+- **Run:**
+  ```bash
+  npm run dashboard
+  ```
+  Open `http://127.0.0.1:4173` in the browser.
+- **Click & Say:**
+  1. Point to **ENS Identity & Policy** and **Live Uniswap V3 Quote** cards.
+  2. Click **Allowed Swap** -> "0.001 ETH to `SwapRouter02` evaluates to `ALLOW`, computes `amountOutMinimum` from ENS slippage, and prepares `GuardController.executeWithTimeLock`."
+  3. Click **Blocked: Over Cap + Bad Router** -> "PolicyEngine flags `EXCEEDS_MAX_SWAP_WEI` and `UNAUTHORIZED_ROUTER`, and Bloxchain `GuardController` enforces the whitelist on-chain."
+
+### 1:40 – 2:00 | Close
+- **Show:** Clickable Sepolia Etherscan links in the dashboard / `artifacts/demo-run.json`.
+- **Say:** "Every policy rule is public on ENS, every quote is live on Uniswap V3, and every execution is bounded on-chain by Bloxchain. Thank you."
