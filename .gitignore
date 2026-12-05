@@ -4,3 +4,5 @@ dist/
 .env.*
 !.env.example
 *.log
+artifacts/agent-log.jsonl
+artifacts/demo-run-dry.json
