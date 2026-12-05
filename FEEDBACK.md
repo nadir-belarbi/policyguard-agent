@@ -43,3 +43,19 @@
 
 ### 5. `readAs` Ergonomics on Role-Gated Views
 - **What happened:** Role-gated reads like `getWalletRoles` and `getFunctionWhitelistTargets` revert `NoPermission(0x0)` unless `readAs` is supplied, which is well-documented in JSDoc—an optional `inspectAccountSummary()` helper that automatically uses `owner()` as `readAs` when `owner !== address(0)` would save boilerplate for read-only dashboards.
+
+---
+
+## Uniswap V3 Developer Feedback (Ethereum Sepolia)
+
+Based strictly on our integration in [`src/core/uniswap.ts`](src/core/uniswap.ts) and stress tests in [`test/stress.test.ts`](test/stress.test.ts):
+
+1. **`SwapRouter02` vs. `SwapRouter` `deadline` Struct Drift (`0x04e45aaf`):**  
+   `SwapRouter02` (`0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E`) uses a 7-field `ExactInputSingleParams` tuple **without** a `deadline` field (`0x04e45aaf`), whereas many older tutorials/snippets still show the 8-field `ISwapRouter` struct (`0x414bf389`). Calling out the selector difference prominently on the Sepolia deployments page prevents silent selector mismatches when registering external function schemas in smart-account guardrails.
+2. **EIP-55 Checksum Casing in Docs:**  
+   The Sepolia `SwapRouter02` address commonly appears in docs with lowercase `e` (`...d6e87...`), which fails strict EIP-55 validation (`viem`'s default `isAddress(addr)`). Canonicalizing to `0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E` avoids checksum friction for on-chain registries like ENS text records.
+3. **`QuoterV2` Requires `simulateContract` (`eth_call`) + `Factory.getPool` Pre-Check:**  
+   Because `QuoterV2.quoteExactInputSingle` is `nonpayable` and reverts internally to return the quote, checking `Factory.getPool(tokenIn, tokenOut, fee) !== address(0)` first and rejecting `amountOut === 0n` quotes cleanly separates missing pools / zero-liquidity pairs from RPC errors.
+4. **Active Sepolia Liquidity Verification:**  
+   The 0.3% WETH (`0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14`) / USDC (`0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`) pool (`0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50`) reliably returns live AMM quotes with real price impact (e.g., `46,756,834` raw USDC for `0.001 WETH` vs. `2,335,037,036` raw USDC for `0.05 WETH` at Sepolia block `12278625`).
+
