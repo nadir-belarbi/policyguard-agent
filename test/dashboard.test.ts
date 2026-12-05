@@ -217,11 +217,13 @@ describe('PolicyGuard Dashboard Server', () => {
     assert.equal(badEnsRes.status, 400);
   });
 
-  it('returns structured HTTP 503 error on RPC failure instead of faking linear math', async () => {
+  it('returns structured HTTP 503 error on RPC failure and strips raw HTML from upstream errors', async () => {
     const failingServer = createDashboardServer({
       liveDeps: {
         getClient: async () => {
-          throw new Error('Sepolia RPC timeout');
+          throw new Error(
+            'HTTP 403 <html><head><style>body{color:red}</style></head><body><h1>Just a moment...</h1><script>alert(1)</script>Sepolia RPC blocked</body></html>',
+          );
         },
       },
     });
@@ -241,7 +243,11 @@ describe('PolicyGuard Dashboard Server', () => {
       const body = (await res.json()) as { error: string; code: string };
       assert.equal(res.status, 503);
       assert.equal(body.code, 'RPC_UNAVAILABLE');
-      assert.ok(body.error.includes('Sepolia RPC timeout'));
+      assert.ok(body.error.includes('Sepolia RPC blocked'));
+      assert.equal(body.error.includes('<html>'), false);
+      assert.equal(body.error.includes('<style>'), false);
+      assert.equal(body.error.includes('alert(1)'), false);
+      assert.ok(body.error.length <= 260);
     } finally {
       await new Promise<void>((resolveClose, rejectClose) => {
         failingServer.close((err) => (err ? rejectClose(err) : resolveClose()));

@@ -107,6 +107,7 @@
         border: 1px solid var(--border);
         border-radius: 12px;
         padding: 18px;
+        min-width: 0;
       }
 
       .card h2 {
@@ -132,6 +133,7 @@
         border: 1px solid var(--border);
         border-radius: 10px;
         padding: 14px;
+        min-width: 0;
       }
 
       .kv {
@@ -161,7 +163,9 @@
       .kv-value {
         font-family: var(--mono);
         text-align: right;
-        word-break: break-all;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        word-break: normal;
       }
 
       .badge {
@@ -289,6 +293,9 @@
         border: 1px solid var(--block-border);
         color: var(--block-text);
         font-size: 0.86rem;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-word;
         display: none;
       }
     </style>
@@ -657,6 +664,7 @@
         errorBanner.textContent = '';
 
         const srcBadge = document.getElementById('sim-source-badge');
+        srcBadge.className = 'badge info';
         srcBadge.textContent = 'Live Sepolia RPC (Block ' + sim.blockNumber + ')';
 
         // Refresh top ENS and Quote cards with live RPC values
@@ -807,6 +815,37 @@
           const errorBanner = document.getElementById('sim-error');
           errorBanner.style.display = 'block';
           errorBanner.textContent = 'Live Sepolia RPC error: ' + err.message;
+
+          const srcBadge = document.getElementById('sim-source-badge');
+          srcBadge.className = 'badge block';
+          srcBadge.textContent = 'RPC Unavailable';
+
+          const offBadge = document.getElementById('sim-offchain-badge');
+          offBadge.className = 'badge block';
+          offBadge.textContent = 'ERROR';
+
+          const onBadge = document.getElementById('sim-onchain-badge');
+          onBadge.className = 'badge block';
+          onBadge.textContent = 'ERROR';
+
+          document.getElementById('sim-violations').replaceChildren();
+
+          const offKv = document.getElementById('sim-offchain-kv');
+          offKv.replaceChildren();
+          offKv.appendChild(createKvRow('Status', 'Simulation aborted — check error banner above'));
+
+          const onKv = document.getElementById('sim-onchain-kv');
+          onKv.replaceChildren();
+          onKv.appendChild(createKvRow('Status', 'On-chain inspection unavailable'));
+
+          const proofEl = document.getElementById('sim-proof');
+          proofEl.replaceChildren();
+          const title = document.createElement('strong');
+          title.textContent = 'On-Chain GuardController Status: ';
+          const body = document.createElement('span');
+          body.textContent = 'Unavailable while Sepolia RPC or ENS lookup fails.';
+          proofEl.appendChild(title);
+          proofEl.appendChild(body);
         } finally {
           isSimulating = false;
           for (const btn of buttons) {

@@ -1,6 +1,6 @@
 # PolicyGuard Agent
 
-> **Live Demo (Read-Only Judge Console):** `[PASTE_RENDER_OR_RAILWAY_URL_HERE]` *(1-click deploy via [`render.yaml`](render.yaml) — 100% read-only server, zero private keys, live Sepolia RPC)*
+> **Live Demo (Read-Only Judge Console):** [https://policyguard-agent-dashboard.onrender.com/](https://policyguard-agent-dashboard.onrender.com/) *(1-click deploy via [`render.yaml`](render.yaml) — 100% read-only server, zero private keys, live Sepolia RPC)*
 
 **PolicyGuard Agent** is an autonomous Ethereum Sepolia DeFi agent with a **two-layer defense-in-depth architecture**: dynamic economic risk rules live on-chain in **ENS** text records (`policyguard-nadir.eth`), swap pricing and calldata use live **Uniswap V3** (`Factory`, `QuoterV2`, `SwapRouter02`), and cryptographic execution boundaries live on-chain in a **Bloxchain Protocol** governed `BasicAccount` (`GuardController`, `RuntimeRBAC`, `SecureOwnable`) that locks allowed target contracts, function selectors, roles, and a 24-hour timelock veto window.
 
@@ -46,7 +46,7 @@ flowchart LR
 | **Bloxchain Protocol** | Off-chain policy evaluation, `GuardController` payload prep, & live `executeWithTimeLock` + `explainError` | [src/agent/policyEngine.ts](src/agent/policyEngine.ts#L102-L437) |
 | **Bloxchain Protocol** | Automated `BasicFactory.cloneBlox`, `GuardController` config batch, & `RuntimeRBAC` role batch | [src/scripts/setup-bloxchain.ts](src/scripts/setup-bloxchain.ts#L206-L448) |
 | **Agent Loop & Live UI** | Deterministic autonomous rebalance loop (`runAgentCycle`, `artifacts/agent-log.jsonl`) | [src/agent/loop.ts](src/agent/loop.ts#L65-L322) |
-| **Agent Loop & Live UI** | Read-only live Sepolia RPC simulator (`simulateSwapLiveForDashboard`) & `/health` server | [src/dashboard/server.ts](src/dashboard/server.ts#L374-L868) |
+| **Agent Loop & Live UI** | Read-only live Sepolia RPC simulator (`simulateSwapLiveForDashboard`) & `/health` server | [src/dashboard/server.ts](src/dashboard/server.ts#L382-L872) |
 
 ## Live Ethereum Sepolia Deployments & Verifiable Proofs
 
@@ -110,12 +110,12 @@ node dist/dashboard/server.js
 
 ### 1-Click Cloud Deploy (Render / Railway)
 1. Push this repository to GitHub.
-2. On **Render**, click **New -> Blueprint** and select this repo (uses [`render.yaml`](render.yaml): `npm ci && npm run build`, start `node dist/dashboard/server.js`, health check `GET /health`).
+2. On **Render**, click **New -> Blueprint** and select this repo (uses [`render.yaml`](render.yaml): `npm ci --include=dev && npm run build`, start `node dist/dashboard/server.js`, health check `GET /health`).
 3. Environment variables (100% read-only — **never** add private keys):
    - `HOST=0.0.0.0`
    - `ALLOW_PUBLIC_SEPOLIA_FALLBACK=1`
    - `SEPOLIA_RPC_URL` *(optional dedicated Alchemy/Infura Sepolia RPC for higher rate limits)*
-4. Paste your live Render URL into the **Live Demo** banner at the top of this README.
+4. Verify `GET /health` returns `200 OK` and test all 5 live presets on the deployed dashboard.
 
 ## Known Limitations
 - **24-Hour Timelock Settlement:** The allowed transaction creates a confirmed `PENDING` 24-hour (`86400s`) timelock request on `BasicAccount`; settling the swap via `approveTimeLockExecution` requires waiting 24h and funding/approving Sepolia WETH on `0x45C1c19fB1e109c9841D691a30FD672CA38e94EF`.

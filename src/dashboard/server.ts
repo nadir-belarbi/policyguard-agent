@@ -19,10 +19,7 @@ import {
   prepareBloxchainGuardCall,
 } from '../agent/policyEngine.js';
 import { type EnsResolutionResult, resolveEnsPolicy } from '../core/ens.js';
-import {
-  PUBLIC_SEPOLIA_RPC_URL,
-  createVerifiedSepoliaClient,
-} from '../core/env.js';
+import { createVerifiedSepoliaClient } from '../core/env.js';
 import {
   type SepoliaQuoteResult,
   UNISWAP_V3_SEPOLIA_FACTORY,
@@ -314,12 +311,23 @@ function isSimulationPreset(value: string): value is SimulationPreset {
   return (VALID_PRESETS as readonly string[]).includes(value);
 }
 
+function sanitizeRpcError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  const stripped = raw
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return stripped.length > 220 ? `${stripped.slice(0, 217)}...` : stripped;
+}
+
 async function getDefaultSepoliaClient(): Promise<PublicClient> {
   const allowPublicFallback =
     process.env.ALLOW_PUBLIC_SEPOLIA_FALLBACK === '1' ||
     !process.env.SEPOLIA_RPC_URL?.trim();
   const { client } = await createVerifiedSepoliaClient(
-    process.env.SEPOLIA_RPC_URL || PUBLIC_SEPOLIA_RPC_URL,
+    process.env.SEPOLIA_RPC_URL,
     { allowPublicFallback },
   );
   return client;
@@ -401,11 +409,10 @@ export async function simulateSwapLiveForDashboard(
     client = await (deps?.getClient ?? getDefaultSepoliaClient)();
     blockNumber = await client.getBlockNumber();
   } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
     throw new HttpStatusError(
       503,
       'RPC_UNAVAILABLE',
-      `Live Sepolia RPC unavailable: ${msg}`,
+      `Live Sepolia RPC unavailable: ${sanitizeRpcError(error)}`,
     );
   }
 
@@ -416,11 +423,10 @@ export async function simulateSwapLiveForDashboard(
       publicClient: client,
     });
   } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error);
     throw new HttpStatusError(
       503,
       'ENS_RESOLUTION_FAILED',
-      `Live Sepolia ENS resolution failed for "${ensName}": ${msg}`,
+      `Live Sepolia ENS resolution failed for "${ensName}": ${sanitizeRpcError(error)}`,
     );
   }
 
@@ -570,11 +576,10 @@ export async function simulateSwapLiveForDashboard(
       if (error instanceof HttpStatusError) {
         throw error;
       }
-      const msg = error instanceof Error ? error.message : String(error);
       throw new HttpStatusError(
         503,
         'QUOTER_RPC_FAILED',
-        `Live Uniswap V3 QuoterV2 call failed on Sepolia: ${msg}`,
+        `Live Uniswap V3 QuoterV2 call failed on Sepolia: ${sanitizeRpcError(error)}`,
       );
     }
   }
@@ -655,11 +660,10 @@ export async function simulateSwapLiveForDashboard(
         };
       }
     } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
       throw new HttpStatusError(
         503,
         'BLOXCHAIN_RPC_FAILED',
-        `Live Bloxchain GuardController inspection failed on Sepolia: ${msg}`,
+        `Live Bloxchain GuardController inspection failed on Sepolia: ${sanitizeRpcError(error)}`,
       );
     }
   } else {

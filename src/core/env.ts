@@ -3,14 +3,20 @@ import {
   type Hex,
   type PublicClient,
   createPublicClient,
+  fallback,
   getAddress,
   http,
   isAddress,
 } from 'viem';
 import { sepolia } from 'viem/chains';
 
-export const PUBLIC_SEPOLIA_RPC_URL =
-  'https://ethereum-sepolia-rpc.publicnode.com';
+export const PUBLIC_SEPOLIA_RPC_URLS = [
+  'https://sepolia.gateway.tenderly.co',
+  'https://ethereum-sepolia-rpc.publicnode.com',
+  'https://1rpc.io/sepolia',
+] as const;
+
+export const PUBLIC_SEPOLIA_RPC_URL = PUBLIC_SEPOLIA_RPC_URLS[0];
 
 export type EnvCheckResult<K extends string> =
   | { ok: true; values: Record<K, string> }
@@ -102,10 +108,12 @@ export async function createVerifiedSepoliaClient(
   usedPublicFallback: boolean;
 }> {
   const trimmed = rpcUrl?.trim();
+  const log = options?.logger ?? console.warn;
+
   if (trimmed) {
     const client = createPublicClient({
       chain: sepolia,
-      transport: http(trimmed),
+      transport: http(trimmed, { timeout: 8_000, retryCount: 0 }),
     });
     try {
       await assertSepoliaChain(client);
@@ -115,26 +123,53 @@ export async function createVerifiedSepoliaClient(
         throw error;
       }
       const msg = error instanceof Error ? error.message : String(error);
-      (options.logger ?? console.warn)(
-        `[sepolia] Primary RPC failed (${msg}); falling back to ${PUBLIC_SEPOLIA_RPC_URL} because ALLOW_PUBLIC_SEPOLIA_FALLBACK=1.`,
+      log(
+        `[sepolia] Primary RPC failed (${msg.slice(0, 140)}); trying public Sepolia fallbacks because ALLOW_PUBLIC_SEPOLIA_FALLBACK=1.`,
       );
     }
   } else if (!options?.allowPublicFallback) {
     throw new Error('SEPOLIA_RPC_URL is missing.');
   } else {
-    (options.logger ?? console.warn)(
-      `[sepolia] SEPOLIA_RPC_URL missing; using ${PUBLIC_SEPOLIA_RPC_URL} because ALLOW_PUBLIC_SEPOLIA_FALLBACK=1.`,
+    log(
+      '[sepolia] SEPOLIA_RPC_URL missing; trying public Sepolia fallbacks because ALLOW_PUBLIC_SEPOLIA_FALLBACK=1.',
     );
   }
 
-  const fallbackClient = createPublicClient({
-    chain: sepolia,
-    transport: http(PUBLIC_SEPOLIA_RPC_URL),
-  });
-  await assertSepoliaChain(fallbackClient);
-  return {
-    client: fallbackClient,
-    rpcUrl: PUBLIC_SEPOLIA_RPC_URL,
-    usedPublicFallback: true,
-  };
+  let lastError: unknown;
+  for (const fallbackUrl of PUBLIC_SEPOLIA_RPC_URLS) {
+    if (trimmed && fallbackUrl === trimmed) {
+      continue;
+    }
+    const probeClient = createPublicClient({
+      chain: sepolia,
+      transport: http(fallbackUrl, { timeout: 5_000, retryCount: 0 }),
+    });
+    try {
+      await assertSepoliaChain(probeClient);
+      const orderedUrls = [
+        fallbackUrl,
+        ...PUBLIC_SEPOLIA_RPC_URLS.filter((u) => u !== fallbackUrl),
+      ];
+      const resilientClient = createPublicClient({
+        chain: sepolia,
+        transport: fallback(
+          orderedUrls.map((u) => http(u, { timeout: 8_000, retryCount: 0 })),
+          { retryCount: 0 },
+        ),
+      });
+      return {
+        client: resilientClient,
+        rpcUrl: fallbackUrl,
+        usedPublicFallback: true,
+      };
+    } catch (error: unknown) {
+      lastError = error;
+    }
+  }
+
+  const lastMsg =
+    lastError instanceof Error ? lastError.message : String(lastError);
+  throw new Error(
+    `All public Sepolia fallback RPCs failed. Last error: ${lastMsg.slice(0, 160)}`,
+  );
 }

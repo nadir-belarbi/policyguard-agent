@@ -29,6 +29,7 @@ import {
 import { parseEnsPolicyRecords, resolveEnsPolicy } from '../src/core/ens.js';
 import {
   PUBLIC_SEPOLIA_RPC_URL,
+  PUBLIC_SEPOLIA_RPC_URLS,
   createVerifiedSepoliaClient,
 } from '../src/core/env.js';
 import {
@@ -171,7 +172,9 @@ describe('Stress: ENS Resolution, Invalid Records & RPC Fallback', () => {
       logger: (msg) => warnings.push(msg),
     });
     assert.equal(verified.usedPublicFallback, true);
-    assert.equal(verified.rpcUrl, PUBLIC_SEPOLIA_RPC_URL);
+    assert.ok(
+      (PUBLIC_SEPOLIA_RPC_URLS as readonly string[]).includes(verified.rpcUrl),
+    );
     assert.equal(warnings.length, 1);
   });
 
