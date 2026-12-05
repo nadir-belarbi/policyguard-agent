@@ -13,10 +13,10 @@
   npm run verify:all
   ```
 - **Show & Say:**
-  1. "TypeScript and all 26 unit/integration tests pass."
+  1. "TypeScript, linter, production build, and all 41 unit and adversarial stress tests pass."
   2. "`verify:ens` resolves `policyguard-nadir.eth` (`0x3a4186184d48b04c5529455D3CE946613329b6C5`) live on Sepolia—reading `max_swap_wei` (0.01 ETH), `slippage_bps` (100 bps), and `allowed_router` (`SwapRouter02`: `0x3bFA4769FB09eefC5a80d6E87c3B9C650f7Ae48E`) with zero hardcoded fallbacks."
   3. "`verify:uniswap` checks the Sepolia WETH/USDC pool (`0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50`) on Factory, quotes via `QuoterV2`, and encodes `SwapRouter02` calldata (`0x04e45aaf`)."
-  4. "`demo:policy` runs in `live` mode against our Bloxchain governed account `0x45C1c19fB1e109c9841D691a30FD672CA38e94EF`, confirms the allowed `executeWithTimeLock` transaction (`0xaeb917211b4fbfc5fe04cb056ded9ce96ab13eee1efd46e720d2c61523b7f193`), and proves the blocked swap reverts on-chain with `TargetNotWhitelisted`."
+  4. "`demo:policy` runs in `live` mode against our Bloxchain governed account `0x45C1c19fB1e109c9841D691a30FD672CA38e94EF`, confirms the allowed `executeWithTimeLock` transaction (`0xee1166d8b800b4bcb998aff8d7edda62b158fdcbdf9e20b05728a3782dc006a9`), and proves the blocked swap reverts on-chain with `TargetNotWhitelisted` (`0x7adcfaf319295b09b9d5e9017b97b96d2b36fa71b2c4ba13ef5b13c625e0f161`)."
 
 ### 1:00 – 1:40 | Judge Console Dashboard (`npm run dashboard`)
 - **Run:**
