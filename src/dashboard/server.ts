@@ -103,12 +103,14 @@ export interface DashboardReport {
 export type SimulationPreset =
   | 'allowed'
   | 'blocked_amount'
+  | 'blocked_slippage'
   | 'blocked_router'
   | 'blocked_both';
 
 const VALID_PRESETS: readonly SimulationPreset[] = [
   'allowed',
   'blocked_amount',
+  'blocked_slippage',
   'blocked_router',
   'blocked_both',
 ];
@@ -117,6 +119,7 @@ export interface SimulationRequest {
   preset?: string;
   amountInWei?: string;
   routerAddress?: string;
+  slippageBps?: number;
 }
 
 export interface SimulationResponse {
@@ -247,9 +250,12 @@ export function simulateSwapForDashboard(
 
   let amountInWei = 1_000_000_000_000_000n;
   let routerAddress: Address = policy.allowedRouter;
+  let slippageBps: number | undefined;
 
   if (preset === 'blocked_amount') {
     amountInWei = maxSwapWei * 5n;
+  } else if (preset === 'blocked_slippage') {
+    slippageBps = policy.slippageBps + 50;
   } else if (preset === 'blocked_router') {
     routerAddress = UNAUTHORIZED_ROUTER;
   } else if (preset === 'blocked_both') {
@@ -272,6 +278,13 @@ export function simulateSwapForDashboard(
     routerAddress = getAddress(trimmedRouter.toLowerCase());
   }
 
+  if (input.slippageBps !== undefined) {
+    if (typeof input.slippageBps !== 'number' || !Number.isFinite(input.slippageBps)) {
+      throw new Error('slippageBps must be a finite number.');
+    }
+    slippageBps = input.slippageBps;
+  }
+
   const recipient = report.ens.resolvedAddress ?? UNAUTHORIZED_ROUTER;
   const evaluation = evaluateSwapPolicy(policy, {
     tokenIn: SEPOLIA_WETH,
@@ -280,6 +293,7 @@ export function simulateSwapForDashboard(
     amountInWei,
     routerAddress,
     recipient,
+    slippageBps,
   });
 
   const allowedScenario = report.scenarios.find(
@@ -318,6 +332,9 @@ export function simulateSwapForDashboard(
   const hasUnauthorizedRouter = evaluation.violations.some(
     (v) => v.code === 'UNAUTHORIZED_ROUTER',
   );
+  const hasSlippageViolation = evaluation.violations.some(
+    (v) => v.code === 'EXCEEDS_MAX_SLIPPAGE_BPS',
+  );
   const blockedScenario = report.scenarios.find((s) => s.decision === 'BLOCK');
 
   let guardSummary: string;
@@ -338,6 +355,12 @@ export function simulateSwapForDashboard(
         ? blockedScenario?.guardOutcome.revertReason
         : undefined) ??
       `Blocked by PolicyEngine (UNAUTHORIZED_ROUTER); Bloxchain GuardController rejects unwhitelisted target ${routerAddress} on-chain.`;
+    guardEtherscanUrl = matchesArtifactBlockedRouter
+      ? (blockedScenario?.guardOutcome.etherscanUrl ?? null)
+      : null;
+  } else if (hasSlippageViolation) {
+    guardSummary =
+      'Blocked off-chain by PolicyEngine before submission: requested slippage exceeds ENS policyguard.slippage_bps cap.';
   } else {
     guardSummary =
       'Blocked off-chain by PolicyEngine before submission: amountInWei violates ENS policyguard.max_swap_wei (router is whitelisted).';
@@ -345,7 +368,9 @@ export function simulateSwapForDashboard(
 
   return {
     preset:
-      input.amountInWei !== undefined || input.routerAddress !== undefined
+      input.amountInWei !== undefined ||
+      input.routerAddress !== undefined ||
+      input.slippageBps !== undefined
         ? 'custom'
         : preset,
     decision: evaluation.decision,

@@ -197,6 +197,7 @@ async function main(): Promise<void> {
     accountAddress: bloxchainCreds.accountAddress,
     privateKey: bloxchainCreds.privateKey,
     rpcUrl,
+    broadcastBlockedProof: true,
   });
 
   const bloxchainInspection = bloxchainCreds.accountAddress

@@ -199,6 +199,18 @@
         color: var(--accent);
       }
 
+      button:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .status-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+      }
+
       .violations {
         display: grid;
         gap: 8px;
@@ -238,7 +250,10 @@
             Autonomous Sepolia DeFi Agent — ENS Policy + Uniswap V3 + Bloxchain GuardController
           </p>
         </div>
-        <div id="network-chip" class="badge allow">Sepolia (11155111)</div>
+        <div class="status-group">
+          <div id="wallet-chip" class="badge block">Wallet Disconnected</div>
+          <div id="network-chip" class="badge allow">Sepolia (11155111)</div>
+        </div>
       </header>
 
       <section id="mode-banner" class="banner" role="status">
@@ -284,6 +299,9 @@
           </button>
           <button type="button" data-preset="blocked_amount" aria-pressed="false">
             Blocked: Over Max Swap Cap
+          </button>
+          <button type="button" data-preset="blocked_slippage" aria-pressed="false">
+            Blocked: Slippage Exceeded
           </button>
           <button type="button" data-preset="blocked_router" aria-pressed="false">
             Blocked: Unauthorized Router
@@ -494,7 +512,33 @@
         const banner = document.getElementById('mode-banner');
         const modeText = document.getElementById('mode-text');
         const modeLinks = document.getElementById('mode-links');
+        const networkChip = document.getElementById('network-chip');
+        const walletChip = document.getElementById('wallet-chip');
         modeLinks.replaceChildren();
+
+        const isExpectedSepolia = report.chainId === 11155111;
+        if (!isExpectedSepolia) {
+          networkChip.className = 'badge block';
+          networkChip.textContent = 'Wrong Chain (' + report.chainId + ')';
+          banner.className = 'banner';
+          modeText.textContent =
+            'WRONG CHAIN DETECTED — Expected Ethereum Sepolia (11155111), got chainId ' +
+            report.chainId +
+            '.';
+          return;
+        }
+        networkChip.className = 'badge allow';
+        networkChip.textContent = 'Sepolia (11155111)';
+
+        const signerAddr = report.bloxchainAccount && report.bloxchainAccount.signerAddress;
+        if (signerAddr) {
+          walletChip.className = 'badge allow';
+          walletChip.textContent =
+            'Signer: ' + signerAddr.slice(0, 6) + '...' + signerAddr.slice(-4);
+        } else {
+          walletChip.className = 'badge block';
+          walletChip.textContent = 'Wallet Disconnected (Read-Only)';
+        }
 
         if (report.source === 'zero-key-fallback') {
           banner.className = 'banner';
@@ -589,9 +633,16 @@
         return data;
       }
 
+      let isSimulating = false;
+
       async function runSimulation(preset) {
+        if (isSimulating) {
+          return;
+        }
+        isSimulating = true;
         const buttons = document.querySelectorAll('.controls button');
         for (const btn of buttons) {
+          btn.disabled = true;
           btn.setAttribute('aria-pressed', btn.dataset.preset === preset ? 'true' : 'false');
         }
 
@@ -605,6 +656,11 @@
         } catch (err) {
           const proofEl = document.getElementById('sim-proof');
           proofEl.textContent = 'Simulation error: ' + err.message;
+        } finally {
+          isSimulating = false;
+          for (const btn of buttons) {
+            btn.disabled = false;
+          }
         }
       }
 

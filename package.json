@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "tsx src/scripts/lint.ts",
+    "build": "tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs'); fs.mkdirSync('dist/dashboard/public',{recursive:true}); fs.copyFileSync('src/dashboard/public/index.html','dist/dashboard/public/index.html');\"",
     "test": "node --import tsx --test test/*.test.ts",
-    "verify": "npm run typecheck && npm test",
+    "verify": "npm run typecheck && npm run lint && npm test && npm run build",
     "verify:ens": "tsx src/scripts/verify-ens.ts",
     "verify:uniswap": "tsx src/scripts/verify-uniswap.ts",
     "verify:bloxchain": "tsx src/scripts/verify-bloxchain.ts",

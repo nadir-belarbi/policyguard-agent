@@ -35,12 +35,14 @@ export interface ProposedSwap {
   amountInWei: bigint;
   routerAddress: Address;
   recipient: Address;
+  slippageBps?: number;
   valueWei?: bigint;
   gasLimit?: bigint;
 }
 
 export type PolicyViolationCode =
   | 'EXCEEDS_MAX_SWAP_WEI'
+  | 'EXCEEDS_MAX_SLIPPAGE_BPS'
   | 'UNAUTHORIZED_ROUTER'
   | 'INVALID_AMOUNT';
 
@@ -128,6 +130,22 @@ export function evaluateSwapPolicy(
       actual: swap.routerAddress,
       limitOrExpected: policy.allowedRouter,
     });
+  }
+
+  if (swap.slippageBps !== undefined) {
+    if (
+      !Number.isInteger(swap.slippageBps) ||
+      swap.slippageBps < 0 ||
+      swap.slippageBps > 10_000 ||
+      swap.slippageBps > policy.slippageBps
+    ) {
+      violations.push({
+        code: 'EXCEEDS_MAX_SLIPPAGE_BPS',
+        message: `Proposed slippage ${swap.slippageBps} bps exceeds ENS policyguard.slippage_bps cap of ${policy.slippageBps} bps.`,
+        actual: String(swap.slippageBps),
+        limitOrExpected: String(policy.slippageBps),
+      });
+    }
   }
 
   return {
@@ -229,9 +247,17 @@ export async function processProposedSwap(params: {
     );
   }
 
+  if (quote.amountOut <= 0n) {
+    throw new Error(
+      `Zero-liquidity Uniswap V3 quote returned 0 output for pool ${quote.poolAddress}.`,
+    );
+  }
+
+  const effectiveSlippageBps =
+    params.swap.slippageBps ?? params.policy.slippageBps;
   const amountOutMinimum = calculateMinAmountOut(
     quote.amountOut,
-    params.policy.slippageBps,
+    effectiveSlippageBps,
   );
 
   const swapCalldata = buildExactInputSingleCalldata({
@@ -272,8 +298,10 @@ export async function executeOrSimulateWithBloxchain(params: {
   accountAddress?: Address;
   rpcUrl?: string;
   privateKey?: Hex;
+  broadcastBlockedProof?: boolean;
 }): Promise<OnChainGuardOutcome> {
-  const { prepared, accountAddress, rpcUrl, privateKey } = params;
+  const { prepared, accountAddress, rpcUrl, privateKey, broadcastBlockedProof } =
+    params;
   const call = prepared.bloxchainCall;
 
   if (!call) {
@@ -361,6 +389,34 @@ export async function executeOrSimulateWithBloxchain(params: {
     const explained = explainError(error);
     const revertReason = `${explained.errorName}: ${explained.message}`;
     if (prepared.evaluation.decision === 'BLOCK') {
+      if (broadcastBlockedProof) {
+        try {
+          const revertedTx = await guardController.executeWithTimeLock(
+            call.target,
+            call.value,
+            call.functionSelector,
+            call.params,
+            call.gasLimit,
+            call.operationType,
+            { from: account.address, gas: 500_000n, simulationMode: 'skip' },
+          );
+          const revertedReceipt = await revertedTx.wait();
+          return {
+            mode: 'live',
+            accountAddress,
+            action: 'REJECTED_ON_CHAIN',
+            txHash: revertedTx.hash,
+            blockNumber: revertedReceipt.blockNumber.toString(),
+            gasUsed: revertedReceipt.gasUsed.toString(),
+            etherscanUrl: `https://sepolia.etherscan.io/tx/${revertedTx.hash}`,
+            revertReason,
+            note: 'Bloxchain GuardController rejected the unauthorized/unwhitelisted execution on-chain (verified reverted Sepolia tx).',
+          };
+        } catch {
+          // RPC refused to broadcast reverting tx; fall back to pre-flight revert proof
+        }
+      }
+
       return {
         mode: 'live',
         accountAddress,
