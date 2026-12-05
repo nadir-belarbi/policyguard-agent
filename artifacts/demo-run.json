@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T09:37:50.943Z",
+  "generatedAt": "2026-12-05T22:21:28.760Z",
   "network": "ethereum-sepolia",
   "chainId": 11155111,
   "executionMode": "live",
@@ -57,9 +57,9 @@
       },
       "quote": {
         "poolAddress": "0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50",
-        "amountOut": "47047567",
-        "amountOutMinimum": "46577091",
-        "gasEstimate": "97316",
+        "amountOut": "46756834",
+        "amountOutMinimum": "46289265",
+        "gasEstimate": "98332",
         "poolEtherscanUrl": "https://sepolia.etherscan.io/address/0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50"
       },
       "bloxchainCall": {
@@ -74,10 +74,10 @@
         "mode": "live",
         "accountAddress": "0x45C1c19fB1e109c9841D691a30FD672CA38e94EF",
         "action": "EXECUTED_TIMELOCK_REQUEST",
-        "txHash": "0xaeb917211b4fbfc5fe04cb056ded9ce96ab13eee1efd46e720d2c61523b7f193",
-        "blockNumber": "12268729",
+        "txHash": "0xee1166d8b800b4bcb998aff8d7edda62b158fdcbdf9e20b05728a3782dc006a9",
+        "blockNumber": "12278516",
         "gasUsed": "1996992",
-        "etherscanUrl": "https://sepolia.etherscan.io/tx/0xaeb917211b4fbfc5fe04cb056ded9ce96ab13eee1efd46e720d2c61523b7f193",
+        "etherscanUrl": "https://sepolia.etherscan.io/tx/0xee1166d8b800b4bcb998aff8d7edda62b158fdcbdf9e20b05728a3782dc006a9",
         "note": "Submitted and confirmed allowed swap request to Bloxchain GuardController.executeWithTimeLock on Sepolia."
       }
     },
@@ -119,8 +119,12 @@
         "mode": "live",
         "accountAddress": "0x45C1c19fB1e109c9841D691a30FD672CA38e94EF",
         "action": "REJECTED_ON_CHAIN",
+        "txHash": "0x7adcfaf319295b09b9d5e9017b97b96d2b36fa71b2c4ba13ef5b13c625e0f161",
+        "blockNumber": "12278517",
+        "gasUsed": "55087",
+        "etherscanUrl": "https://sepolia.etherscan.io/tx/0x7adcfaf319295b09b9d5e9017b97b96d2b36fa71b2c4ba13ef5b13c625e0f161",
         "revertReason": "TargetNotWhitelisted: TargetNotWhitelisted: Target 0x000000000000000000000000000000000000dEaD is not whitelisted for function selector 0x04e45aaf",
-        "note": "Bloxchain GuardController rejected the unauthorized/unwhitelisted execution on-chain as expected."
+        "note": "Bloxchain GuardController rejected the unauthorized/unwhitelisted execution on-chain (verified reverted Sepolia tx)."
       }
     }
   ]
