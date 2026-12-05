@@ -1,20 +1,36 @@
+import 'dotenv/config';
 import { readFile } from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { type Address, getAddress, isAddress } from 'viem';
+import { GuardController, explainError } from '@bloxchain/sdk';
+import {
+  type Address,
+  type PublicClient,
+  getAddress,
+  isAddress,
+  zeroAddress,
+} from 'viem';
+import { sepolia } from 'viem/chains';
 import {
   type EnsPolicy,
   type PolicyViolation,
   evaluateSwapPolicy,
   prepareBloxchainGuardCall,
 } from '../agent/policyEngine.js';
+import { type EnsResolutionResult, resolveEnsPolicy } from '../core/ens.js';
 import {
+  PUBLIC_SEPOLIA_RPC_URL,
+  createVerifiedSepoliaClient,
+} from '../core/env.js';
+import {
+  type SepoliaQuoteResult,
   UNISWAP_V3_SEPOLIA_FACTORY,
   UNISWAP_V3_SEPOLIA_QUOTER_V2,
   UNISWAP_V3_SEPOLIA_SWAP_ROUTER_02,
   buildExactInputSingleCalldata,
   calculateMinAmountOut,
+  getSepoliaQuote,
 } from '../core/uniswap.js';
 
 export interface DashboardScenario {
@@ -117,27 +133,62 @@ const VALID_PRESETS: readonly SimulationPreset[] = [
 
 export interface SimulationRequest {
   preset?: string;
+  ensName?: string;
   amountInWei?: string;
   routerAddress?: string;
   slippageBps?: number;
 }
 
+export interface OnChainGuardCheckResult {
+  accountAddress: Address | null;
+  selector: string;
+  target: Address;
+  targetWhitelisted: boolean | null;
+  whitelistedTargets: Address[];
+  timeLockPeriodSec: string | null;
+  wouldRevertOnChain: boolean;
+  revertReason: string | null;
+  etherscanUrl: string | null;
+  summary: string;
+}
+
 export interface SimulationResponse {
   preset: SimulationPreset | 'custom';
+  quoteSource: 'live-sepolia-rpc';
+  blockNumber: string;
+  ens: {
+    name: string;
+    resolvedAddress: Address | null;
+    etherscanUrl: string | null;
+    policy: {
+      maxSwapWei: string;
+      slippageBps: number;
+      allowedRouter: Address;
+      description: string | null;
+    };
+  };
   decision: 'ALLOW' | 'BLOCK';
   violations: PolicyViolation[];
+  offChainCheck: {
+    decision: 'ALLOW' | 'BLOCK';
+    violations: PolicyViolation[];
+    summary: string;
+  };
+  onChainGuardCheck: OnChainGuardCheckResult;
   proposedSwap: {
     tokenIn: Address;
     tokenOut: Address;
     fee: number;
     amountInWei: string;
+    slippageBps: number;
     routerAddress: Address;
     recipient: Address;
   };
   quote: {
     poolAddress: Address;
+    poolEtherscanUrl: string;
     amountOut: string;
-    amountOutMinimum: string | null;
+    amountOutMinimum: string;
     gasEstimate: string;
   } | null;
   bloxchainCall: {
@@ -155,14 +206,51 @@ export interface SimulationResponse {
   };
 }
 
+export interface LiveSimulationDeps {
+  getClient?: () => Promise<PublicClient>;
+  resolveEns?: (params: {
+    ensName: string;
+    publicClient: PublicClient;
+  }) => Promise<EnsResolutionResult>;
+  fetchQuote?: (params: {
+    tokenIn: Address;
+    tokenOut: Address;
+    amountIn: bigint;
+    fee: number;
+    publicClient: PublicClient;
+  }) => Promise<SepoliaQuoteResult>;
+  inspectOnChainGuard?: (params: {
+    accountAddress: Address;
+    target: Address;
+    selector: `0x${string}`;
+    publicClient: PublicClient;
+  }) => Promise<{
+    whitelistedTargets: Address[];
+    timeLockPeriodSec: bigint;
+    owner: Address;
+  }>;
+}
+
 const SEPOLIA_WETH: Address = '0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14';
 const SEPOLIA_USDC: Address = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238';
 const UNAUTHORIZED_ROUTER: Address = '0x000000000000000000000000000000000000dEaD';
+const DEFAULT_ENS_NAME = 'policyguard-nadir.eth';
 
 const CURRENT_FILE = fileURLToPath(import.meta.url);
 const CURRENT_DIR = dirname(CURRENT_FILE);
 const DEFAULT_HTML_PATH = resolve(CURRENT_DIR, 'public/index.html');
 const DEFAULT_ARTIFACT_PATH = resolve(process.cwd(), 'artifacts/demo-run.json');
+
+export class HttpStatusError extends Error {
+  readonly statusCode: number;
+  readonly code: string;
+
+  constructor(statusCode: number, code: string, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
 
 function createZeroKeyFallbackReport(): DashboardReport {
   return {
@@ -172,7 +260,7 @@ function createZeroKeyFallbackReport(): DashboardReport {
     chainId: 11155111,
     executionMode: 'dry-run',
     ens: {
-      name: 'policyguard-nadir.eth',
+      name: DEFAULT_ENS_NAME,
       resolvedAddress: '0x3a4186184d48b04c5529455D3CE946613329b6C5',
       etherscanUrl:
         'https://sepolia.etherscan.io/address/0x3a4186184d48b04c5529455D3CE946613329b6C5',
@@ -214,7 +302,9 @@ export async function loadDashboardReport(
     const code = (error as NodeJS.ErrnoException).code;
     if (code !== 'ENOENT') {
       const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[dashboard] Failed to read ${artifactPath} (${msg}); using zero-key fallback.`);
+      console.warn(
+        `[dashboard] Failed to read ${artifactPath} (${msg}); using zero-key fallback.`,
+      );
     }
     return createZeroKeyFallbackReport();
   }
@@ -224,29 +314,146 @@ function isSimulationPreset(value: string): value is SimulationPreset {
   return (VALID_PRESETS as readonly string[]).includes(value);
 }
 
+async function getDefaultSepoliaClient(): Promise<PublicClient> {
+  const allowPublicFallback =
+    process.env.ALLOW_PUBLIC_SEPOLIA_FALLBACK === '1' ||
+    !process.env.SEPOLIA_RPC_URL?.trim();
+  const { client } = await createVerifiedSepoliaClient(
+    process.env.SEPOLIA_RPC_URL || PUBLIC_SEPOLIA_RPC_URL,
+    { allowPublicFallback },
+  );
+  return client;
+}
+
+async function defaultInspectOnChainGuard(params: {
+  accountAddress: Address;
+  target: Address;
+  selector: `0x${string}`;
+  publicClient: PublicClient;
+}): Promise<{
+  whitelistedTargets: Address[];
+  timeLockPeriodSec: bigint;
+  owner: Address;
+}> {
+  const guardController = new GuardController(
+    params.publicClient,
+    undefined,
+    params.accountAddress,
+    sepolia,
+  );
+  const [owner, timeLockPeriodSec] = await Promise.all([
+    guardController.owner(),
+    guardController.getTimeLockPeriodSec(),
+  ]);
+
+  let whitelistedTargets: Address[] = [];
+  if (owner.toLowerCase() !== zeroAddress) {
+    try {
+      whitelistedTargets = await guardController.getFunctionWhitelistTargets(
+        params.selector,
+        owner,
+      );
+    } catch (error: unknown) {
+      const explained = explainError(error);
+      if (explained.errorName !== 'ResourceNotFound') {
+        throw error;
+      }
+      whitelistedTargets = [];
+    }
+  }
+
+  return { whitelistedTargets, timeLockPeriodSec, owner };
+}
+
 /**
- * Runs a policy simulation against the loaded ENS policy and Uniswap quote
- * using the real PolicyEngine and Bloxchain calldata builder.
+ * Runs a live, read-only Sepolia RPC policy simulation:
+ * 1) Resolves ENS policy live via resolveEnsPolicy.
+ * 2) Quotes Uniswap V3 live via Factory.getPool + QuoterV2.quoteExactInputSingle (no linear scaling).
+ * 3) Evaluates Layer 1 (Off-Chain ENS PolicyEngine) and Layer 2 (On-Chain Bloxchain GuardController whitelist/selector/timelock).
  */
-export function simulateSwapForDashboard(
+export async function simulateSwapLiveForDashboard(
   report: DashboardReport,
   input: SimulationRequest,
-): SimulationResponse {
-  const maxSwapWei = BigInt(report.ens.policy.maxSwapWei);
-  const policy: EnsPolicy = {
-    maxSwapWei,
-    slippageBps: report.ens.policy.slippageBps,
-    allowedRouter: report.ens.policy.allowedRouter,
-    description: report.ens.policy.description,
-  };
-
+  deps?: LiveSimulationDeps,
+): Promise<SimulationResponse> {
   const rawPreset = input.preset ?? 'allowed';
   if (!isSimulationPreset(rawPreset)) {
-    throw new Error(
+    throw new HttpStatusError(
+      400,
+      'INVALID_PRESET',
       `Invalid preset "${rawPreset}". Expected one of: ${VALID_PRESETS.join(', ')}.`,
     );
   }
   const preset: SimulationPreset = rawPreset;
+
+  const ensName = (input.ensName ?? report.ens.name ?? DEFAULT_ENS_NAME).trim();
+  if (!ensName || !ensName.includes('.')) {
+    throw new HttpStatusError(
+      400,
+      'INVALID_ENS_NAME',
+      `Invalid ENS name "${ensName}". Expected a valid Sepolia ENS name such as ${DEFAULT_ENS_NAME}.`,
+    );
+  }
+
+  let client: PublicClient;
+  let blockNumber: bigint;
+  try {
+    client = await (deps?.getClient ?? getDefaultSepoliaClient)();
+    blockNumber = await client.getBlockNumber();
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    throw new HttpStatusError(
+      503,
+      'RPC_UNAVAILABLE',
+      `Live Sepolia RPC unavailable: ${msg}`,
+    );
+  }
+
+  let ensResult: EnsResolutionResult;
+  try {
+    ensResult = await (deps?.resolveEns ?? resolveEnsPolicy)({
+      ensName,
+      publicClient: client,
+    });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    throw new HttpStatusError(
+      503,
+      'ENS_RESOLUTION_FAILED',
+      `Live Sepolia ENS resolution failed for "${ensName}": ${msg}`,
+    );
+  }
+
+  if (
+    !ensResult.policy.isComplete ||
+    ensResult.policy.maxSwapWei === null ||
+    ensResult.policy.slippageBps === null ||
+    ensResult.policy.allowedRouter === null
+  ) {
+    const details = [
+      ensResult.policy.missingRecords.length > 0
+        ? `missing: ${ensResult.policy.missingRecords.join(', ')}`
+        : null,
+      ensResult.policy.validationErrors.length > 0
+        ? `errors: ${ensResult.policy.validationErrors.join('; ')}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' | ');
+    throw new HttpStatusError(
+      422,
+      'INCOMPLETE_ENS_POLICY',
+      `ENS policy for "${ensResult.normalizedName}" is incomplete (${details}).`,
+    );
+  }
+
+  const maxSwapWei = ensResult.policy.maxSwapWei;
+  const policy: EnsPolicy = {
+    maxSwapWei,
+    slippageBps: ensResult.policy.slippageBps,
+    allowedRouter: ensResult.policy.allowedRouter,
+    description: ensResult.policy.description,
+  };
 
   let amountInWei = 1_000_000_000_000_000n;
   let routerAddress: Address = policy.allowedRouter;
@@ -265,7 +472,11 @@ export function simulateSwapForDashboard(
 
   if (input.amountInWei !== undefined) {
     if (!/^\d+$/.test(input.amountInWei.trim())) {
-      throw new Error('amountInWei must be a non-negative integer string.');
+      throw new HttpStatusError(
+        400,
+        'INVALID_AMOUNT',
+        'amountInWei must be a non-negative integer string.',
+      );
     }
     amountInWei = BigInt(input.amountInWei.trim());
   }
@@ -273,19 +484,32 @@ export function simulateSwapForDashboard(
   if (input.routerAddress !== undefined) {
     const trimmedRouter = input.routerAddress.trim();
     if (!isAddress(trimmedRouter, { strict: false })) {
-      throw new Error('routerAddress must be a valid EVM address.');
+      throw new HttpStatusError(
+        400,
+        'INVALID_ROUTER',
+        'routerAddress must be a valid EVM address.',
+      );
     }
     routerAddress = getAddress(trimmedRouter.toLowerCase());
   }
 
   if (input.slippageBps !== undefined) {
-    if (typeof input.slippageBps !== 'number' || !Number.isFinite(input.slippageBps)) {
-      throw new Error('slippageBps must be a finite number.');
+    if (
+      typeof input.slippageBps !== 'number' ||
+      !Number.isFinite(input.slippageBps)
+    ) {
+      throw new HttpStatusError(
+        400,
+        'INVALID_SLIPPAGE',
+        'slippageBps must be a finite number.',
+      );
     }
     slippageBps = input.slippageBps;
   }
 
-  const recipient = report.ens.resolvedAddress ?? UNAUTHORIZED_ROUTER;
+  const recipient = ensResult.resolvedAddress ?? UNAUTHORIZED_ROUTER;
+  const effectiveSlippageBps = slippageBps ?? policy.slippageBps;
+
   const evaluation = evaluateSwapPolicy(policy, {
     tokenIn: SEPOLIA_WETH,
     tokenOut: SEPOLIA_USDC,
@@ -296,23 +520,64 @@ export function simulateSwapForDashboard(
     slippageBps,
   });
 
-  const allowedScenario = report.scenarios.find(
-    (s) => s.decision === 'ALLOW' && s.quote !== null,
-  );
-  const baseQuote = allowedScenario?.quote ?? null;
-  const baseAmountIn = allowedScenario
-    ? BigInt(allowedScenario.proposedSwap.amountInWei)
-    : 1_000_000_000_000_000n;
+  // Always fetch a real QuoterV2 quote live from Sepolia when amountInWei > 0
+  let liveQuote: {
+    poolAddress: Address;
+    poolEtherscanUrl: string;
+    amountOut: string;
+    amountOutMinimum: string;
+    gasEstimate: string;
+  } | null = null;
+  let amountOutMinimumBigInt = 0n;
 
-  const estimatedOut =
-    evaluation.decision === 'ALLOW' && baseQuote
-      ? (BigInt(baseQuote.amountOut) * amountInWei) / baseAmountIn
-      : null;
+  if (amountInWei > 0n) {
+    try {
+      const quoteRes = await (deps?.fetchQuote ?? getSepoliaQuote)({
+        tokenIn: SEPOLIA_WETH,
+        tokenOut: SEPOLIA_USDC,
+        amountIn: amountInWei,
+        fee: 3000,
+        publicClient: client,
+      });
 
-  const amountOutMinimum =
-    estimatedOut !== null
-      ? calculateMinAmountOut(estimatedOut, policy.slippageBps)
-      : null;
+      if (!quoteRes.poolExists) {
+        throw new HttpStatusError(
+          503,
+          'POOL_NOT_FOUND',
+          `Uniswap V3 Sepolia pool not found for WETH/USDC (fee=3000).`,
+        );
+      }
+
+      const clampedSlippage =
+        Number.isInteger(effectiveSlippageBps) &&
+        effectiveSlippageBps >= 0 &&
+        effectiveSlippageBps <= 10_000
+          ? effectiveSlippageBps
+          : policy.slippageBps;
+      amountOutMinimumBigInt = calculateMinAmountOut(
+        quoteRes.amountOut,
+        clampedSlippage,
+      );
+
+      liveQuote = {
+        poolAddress: quoteRes.poolAddress,
+        poolEtherscanUrl: `https://sepolia.etherscan.io/address/${quoteRes.poolAddress}`,
+        amountOut: quoteRes.amountOut.toString(),
+        amountOutMinimum: amountOutMinimumBigInt.toString(),
+        gasEstimate: quoteRes.gasEstimate.toString(),
+      };
+    } catch (error: unknown) {
+      if (error instanceof HttpStatusError) {
+        throw error;
+      }
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new HttpStatusError(
+        503,
+        'QUOTER_RPC_FAILED',
+        `Live Uniswap V3 QuoterV2 call failed on Sepolia: ${msg}`,
+      );
+    }
+  }
 
   const swapCalldata = buildExactInputSingleCalldata({
     tokenIn: SEPOLIA_WETH,
@@ -320,7 +585,7 @@ export function simulateSwapForDashboard(
     fee: 3000,
     recipient,
     amountIn: amountInWei,
-    amountOutMinimum: amountOutMinimum ?? 0n,
+    amountOutMinimum: amountOutMinimumBigInt,
   });
 
   const bloxchainCall = prepareBloxchainGuardCall({
@@ -329,42 +594,99 @@ export function simulateSwapForDashboard(
     calldata: swapCalldata.data,
   });
 
-  const hasUnauthorizedRouter = evaluation.violations.some(
-    (v) => v.code === 'UNAUTHORIZED_ROUTER',
-  );
-  const hasSlippageViolation = evaluation.violations.some(
-    (v) => v.code === 'EXCEEDS_MAX_SLIPPAGE_BPS',
-  );
+  const accountAddress = report.contracts.bloxchainGovernedAccount;
+  const allowedScenario = report.scenarios.find((s) => s.decision === 'ALLOW');
   const blockedScenario = report.scenarios.find((s) => s.decision === 'BLOCK');
 
-  let guardSummary: string;
-  let guardEtherscanUrl: string | null = null;
+  let onChainGuardCheck: OnChainGuardCheckResult;
+  if (accountAddress) {
+    try {
+      const guardState = await (
+        deps?.inspectOnChainGuard ?? defaultInspectOnChainGuard
+      )({
+        accountAddress,
+        target: routerAddress,
+        selector: bloxchainCall.functionSelector,
+        publicClient: client,
+      });
 
-  if (evaluation.decision === 'ALLOW') {
-    guardSummary =
-      allowedScenario?.guardOutcome.note ??
-      'Within ENS policy bounds; GuardController.executeWithTimeLock payload prepared.';
-    guardEtherscanUrl = allowedScenario?.guardOutcome.etherscanUrl ?? null;
-  } else if (hasUnauthorizedRouter) {
-    const matchesArtifactBlockedRouter =
-      blockedScenario &&
-      blockedScenario.proposedSwap.routerAddress.toLowerCase() ===
-        routerAddress.toLowerCase();
-    guardSummary =
-      (matchesArtifactBlockedRouter
-        ? blockedScenario?.guardOutcome.revertReason
-        : undefined) ??
-      `Blocked by PolicyEngine (UNAUTHORIZED_ROUTER); Bloxchain GuardController rejects unwhitelisted target ${routerAddress} on-chain.`;
-    guardEtherscanUrl = matchesArtifactBlockedRouter
-      ? (blockedScenario?.guardOutcome.etherscanUrl ?? null)
-      : null;
-  } else if (hasSlippageViolation) {
-    guardSummary =
-      'Blocked off-chain by PolicyEngine before submission: requested slippage exceeds ENS policyguard.slippage_bps cap.';
+      const isWhitelisted = guardState.whitelistedTargets.some(
+        (t) => t.toLowerCase() === routerAddress.toLowerCase(),
+      );
+
+      if (isWhitelisted) {
+        onChainGuardCheck = {
+          accountAddress,
+          selector: bloxchainCall.functionSelector,
+          target: routerAddress,
+          targetWhitelisted: true,
+          whitelistedTargets: guardState.whitelistedTargets,
+          timeLockPeriodSec: guardState.timeLockPeriodSec.toString(),
+          wouldRevertOnChain: false,
+          revertReason: null,
+          etherscanUrl:
+            evaluation.decision === 'ALLOW'
+              ? (allowedScenario?.guardOutcome.etherscanUrl ?? null)
+              : null,
+          summary:
+            evaluation.decision === 'ALLOW'
+              ? `Target ${routerAddress} is whitelisted for ${bloxchainCall.functionSelector} on ${accountAddress}; execution queues a ${guardState.timeLockPeriodSec.toString()}s (24h) timelock veto window.`
+              : `Target ${routerAddress} is whitelisted on-chain, but Layer 1 ENS PolicyEngine blocked this swap off-chain before signing/submission (timelock veto window: ${guardState.timeLockPeriodSec.toString()}s).`,
+        };
+      } else {
+        const matchesArtifactTarget =
+          blockedScenario &&
+          blockedScenario.proposedSwap.routerAddress.toLowerCase() ===
+            routerAddress.toLowerCase();
+        const revertReason = `TargetNotWhitelisted: Target ${routerAddress} is not whitelisted for function selector ${bloxchainCall.functionSelector}`;
+        onChainGuardCheck = {
+          accountAddress,
+          selector: bloxchainCall.functionSelector,
+          target: routerAddress,
+          targetWhitelisted: false,
+          whitelistedTargets: guardState.whitelistedTargets,
+          timeLockPeriodSec: guardState.timeLockPeriodSec.toString(),
+          wouldRevertOnChain: true,
+          revertReason,
+          etherscanUrl: matchesArtifactTarget
+            ? (blockedScenario?.guardOutcome.etherscanUrl ?? null)
+            : null,
+          summary: `On-chain GuardController on ${accountAddress} rejects target ${routerAddress} for selector ${bloxchainCall.functionSelector} with TargetNotWhitelisted.`,
+        };
+      }
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new HttpStatusError(
+        503,
+        'BLOXCHAIN_RPC_FAILED',
+        `Live Bloxchain GuardController inspection failed on Sepolia: ${msg}`,
+      );
+    }
   } else {
-    guardSummary =
-      'Blocked off-chain by PolicyEngine before submission: amountInWei violates ENS policyguard.max_swap_wei (router is whitelisted).';
+    const isAllowedRouter =
+      routerAddress.toLowerCase() === policy.allowedRouter.toLowerCase();
+    onChainGuardCheck = {
+      accountAddress: null,
+      selector: bloxchainCall.functionSelector,
+      target: routerAddress,
+      targetWhitelisted: isAllowedRouter ? null : false,
+      whitelistedTargets: [],
+      timeLockPeriodSec: null,
+      wouldRevertOnChain: !isAllowedRouter,
+      revertReason: isAllowedRouter
+        ? null
+        : `TargetNotWhitelisted: Target ${routerAddress} is not whitelisted for function selector ${bloxchainCall.functionSelector}`,
+      etherscanUrl: null,
+      summary: isAllowedRouter
+        ? 'No governed account configured in report; prepared GuardController.executeWithTimeLock payload.'
+        : `Unwhitelisted target ${routerAddress} would revert TargetNotWhitelisted on Bloxchain GuardController.`,
+    };
   }
+
+  const offChainSummary =
+    evaluation.decision === 'ALLOW'
+      ? `PASS: amountInWei (${amountInWei.toString()}) <= max_swap_wei (${policy.maxSwapWei.toString()}), slippage (${effectiveSlippageBps} bps) <= ${policy.slippageBps} bps, router matches ENS allowed_router.`
+      : `BLOCK: ${evaluation.violations.map((v) => v.code).join(', ')}.`;
 
   return {
     preset:
@@ -373,25 +695,39 @@ export function simulateSwapForDashboard(
       input.slippageBps !== undefined
         ? 'custom'
         : preset,
+    quoteSource: 'live-sepolia-rpc',
+    blockNumber: blockNumber.toString(),
+    ens: {
+      name: ensResult.normalizedName,
+      resolvedAddress: ensResult.resolvedAddress,
+      etherscanUrl: ensResult.resolvedAddress
+        ? `https://sepolia.etherscan.io/address/${ensResult.resolvedAddress}`
+        : null,
+      policy: {
+        maxSwapWei: policy.maxSwapWei.toString(),
+        slippageBps: policy.slippageBps,
+        allowedRouter: policy.allowedRouter,
+        description: policy.description ?? null,
+      },
+    },
     decision: evaluation.decision,
     violations: evaluation.violations,
+    offChainCheck: {
+      decision: evaluation.decision,
+      violations: evaluation.violations,
+      summary: offChainSummary,
+    },
+    onChainGuardCheck,
     proposedSwap: {
       tokenIn: SEPOLIA_WETH,
       tokenOut: SEPOLIA_USDC,
       fee: 3000,
       amountInWei: amountInWei.toString(),
+      slippageBps: effectiveSlippageBps,
       routerAddress,
       recipient,
     },
-    quote:
-      evaluation.decision === 'ALLOW' && baseQuote && estimatedOut !== null
-        ? {
-            poolAddress: baseQuote.poolAddress,
-            amountOut: estimatedOut.toString(),
-            amountOutMinimum: amountOutMinimum?.toString() ?? null,
-            gasEstimate: baseQuote.gasEstimate,
-          }
-        : null,
+    quote: liveQuote,
     bloxchainCall: {
       target: bloxchainCall.target,
       value: bloxchainCall.value.toString(),
@@ -402,8 +738,8 @@ export function simulateSwapForDashboard(
     },
     guardProof: {
       mode: report.executionMode,
-      summary: guardSummary,
-      etherscanUrl: guardEtherscanUrl,
+      summary: onChainGuardCheck.summary,
+      etherscanUrl: onChainGuardCheck.etherscanUrl,
     },
   };
 }
@@ -429,15 +765,21 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   if (!raw) {
     return {};
   }
-  return JSON.parse(raw) as unknown;
+  try {
+    return JSON.parse(raw) as unknown;
+  } catch {
+    throw new HttpStatusError(400, 'INVALID_JSON', 'Request body must be valid JSON.');
+  }
 }
 
 /**
- * Creates the local HTTP server for the PolicyGuard Judge Dashboard.
+ * Creates the read-only HTTP server for the PolicyGuard Judge Dashboard.
+ * Zero private keys are loaded or accepted on the server.
  */
 export function createDashboardServer(options?: {
   artifactPath?: string;
   htmlPath?: string;
+  liveDeps?: LiveSimulationDeps;
 }): http.Server {
   const artifactPath = options?.artifactPath ?? DEFAULT_ARTIFACT_PATH;
   const htmlPath = options?.htmlPath ?? DEFAULT_HTML_PATH;
@@ -446,6 +788,15 @@ export function createDashboardServer(options?: {
     try {
       const method = req.method ?? 'GET';
       const urlPath = (req.url ?? '/').split('?')[0] ?? '/';
+
+      if (method === 'GET' && urlPath === '/health') {
+        sendJson(res, 200, {
+          ok: true,
+          chainId: sepolia.id,
+          mode: 'read-only',
+        });
+        return;
+      }
 
       if (method === 'GET' && urlPath === '/') {
         const html = await readFile(htmlPath, 'utf8');
@@ -467,11 +818,22 @@ export function createDashboardServer(options?: {
         try {
           const body = (await readJsonBody(req)) as SimulationRequest;
           const report = await loadDashboardReport(artifactPath);
-          const result = simulateSwapForDashboard(report, body);
+          const result = await simulateSwapLiveForDashboard(
+            report,
+            body,
+            options?.liveDeps,
+          );
           sendJson(res, 200, result);
         } catch (error: unknown) {
+          if (error instanceof HttpStatusError) {
+            sendJson(res, error.statusCode, {
+              error: error.message,
+              code: error.code,
+            });
+            return;
+          }
           const msg = error instanceof Error ? error.message : String(error);
-          sendJson(res, 400, { error: msg });
+          sendJson(res, 400, { error: msg, code: 'SIMULATION_ERROR' });
         }
         return;
       }
@@ -493,13 +855,14 @@ const isEntrypoint =
   resolve(process.argv[1]).toLowerCase() === CURRENT_FILE.toLowerCase();
 
 if (isEntrypoint) {
+  const host = process.env.HOST?.trim() || '0.0.0.0';
   const parsedPort = Number(process.env.PORT ?? 4173);
   const port =
     Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535
       ? parsedPort
       : 4173;
   const server = createDashboardServer();
-  server.listen(port, '127.0.0.1', () => {
-    console.log(`PolicyGuard Dashboard running at http://127.0.0.1:${port}`);
+  server.listen(port, host, () => {
+    console.log(`PolicyGuard Dashboard (read-only) running at http://${host}:${port}`);
   });
 }

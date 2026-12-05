@@ -118,6 +118,22 @@
         gap: 8px;
       }
 
+      .card h3 {
+        margin: 0 0 10px;
+        font-size: 0.95rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .subpanel {
+        background: var(--panel-alt);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 14px;
+      }
+
       .kv {
         display: grid;
         gap: 10px;
@@ -170,6 +186,31 @@
         border: 1px solid var(--block-border);
       }
 
+      .badge.info {
+        background: rgba(56, 189, 248, 0.14);
+        color: var(--accent);
+        border: 1px solid rgba(56, 189, 248, 0.45);
+      }
+
+      .ens-form {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+
+      input[type="text"] {
+        flex: 1 1 240px;
+        min-width: 180px;
+        background: var(--panel-alt);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text);
+        padding: 8px 12px;
+        font-family: var(--mono);
+        font-size: 0.88rem;
+      }
+
       .controls {
         display: flex;
         flex-wrap: wrap;
@@ -189,7 +230,7 @@
         cursor: pointer;
       }
 
-      button:hover {
+      button:hover:not(:disabled) {
         border-color: var(--accent);
       }
 
@@ -214,7 +255,7 @@
       .violations {
         display: grid;
         gap: 8px;
-        margin-bottom: 14px;
+        margin-bottom: 12px;
       }
 
       .violation-item {
@@ -235,9 +276,20 @@
         margin-top: 12px;
         padding: 12px;
         border-radius: 8px;
-        background: var(--panel-alt);
+        background: var(--panel);
         border: 1px solid var(--border);
         font-size: 0.86rem;
+      }
+
+      .error-banner {
+        margin-bottom: 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--block-bg);
+        border: 1px solid var(--block-border);
+        color: var(--block-text);
+        font-size: 0.86rem;
+        display: none;
       }
     </style>
   </head>
@@ -247,17 +299,18 @@
         <div>
           <h1>PolicyGuard Agent</h1>
           <p class="subtitle">
-            Autonomous Sepolia DeFi Agent — ENS Policy + Uniswap V3 + Bloxchain GuardController
+            Defense-in-Depth Sepolia DeFi Agent — Live ENS Policy + Live Uniswap V3 QuoterV2 + Bloxchain GuardController
           </p>
         </div>
         <div class="status-group">
-          <div id="wallet-chip" class="badge block">Wallet Disconnected</div>
+          <div id="rpc-chip" class="badge info">Live Sepolia RPC</div>
+          <div id="wallet-chip" class="badge block">Wallet Disconnected (Read-Only)</div>
           <div id="network-chip" class="badge allow">Sepolia (11155111)</div>
         </div>
       </header>
 
       <section id="mode-banner" class="banner" role="status">
-        <span id="mode-text">Loading execution mode...</span>
+        <span id="mode-text">Loading execution status...</span>
         <span id="mode-links"></span>
       </section>
 
@@ -267,6 +320,16 @@
             <span>ENS Identity &amp; Policy</span>
             <a id="ens-domain-link" href="https://app.ens.domains/policyguard-nadir.eth" target="_blank" rel="noreferrer">Open ENS</a>
           </h2>
+          <form id="ens-form" class="ens-form">
+            <input
+              id="ens-input"
+              type="text"
+              value="policyguard-nadir.eth"
+              aria-label="Sepolia ENS name"
+              placeholder="policyguard-nadir.eth"
+            />
+            <button id="ens-resolve-btn" type="submit">Resolve Live from Sepolia</button>
+          </form>
           <div id="ens-kv" class="kv"></div>
         </article>
 
@@ -281,7 +344,7 @@
 
       <section class="card">
         <h2>
-          <span>Bloxchain Governed Account State</span>
+          <span>Bloxchain Governed Account State (On-Chain Backstop)</span>
           <a id="account-link" href="#" target="_blank" rel="noreferrer">View Account</a>
         </h2>
         <div id="account-kv" class="kv"></div>
@@ -289,8 +352,8 @@
 
       <section class="card">
         <h2>
-          <span>Interactive PolicyGuard Simulator (Allowed vs. Blocked)</span>
-          <span id="sim-badge" class="badge allow">ALLOW</span>
+          <span>Interactive Live PolicyGuard Simulator (Sepolia RPC)</span>
+          <span id="sim-source-badge" class="badge info">Live Sepolia RPC</span>
         </h2>
 
         <div class="controls" role="group" aria-label="Swap simulation presets">
@@ -311,9 +374,27 @@
           </button>
         </div>
 
-        <div id="sim-violations" class="violations"></div>
-        <div id="sim-kv" class="kv"></div>
-        <div id="sim-proof" class="proof-box"></div>
+        <div id="sim-error" class="error-banner" role="alert"></div>
+
+        <div class="grid-two">
+          <div class="subpanel">
+            <h3>
+              <span>Layer 1: Off-Chain ENS Policy Check</span>
+              <span id="sim-offchain-badge" class="badge allow">ALLOW</span>
+            </h3>
+            <div id="sim-violations" class="violations"></div>
+            <div id="sim-offchain-kv" class="kv"></div>
+          </div>
+
+          <div class="subpanel">
+            <h3>
+              <span>Layer 2: On-Chain Bloxchain GuardController Check</span>
+              <span id="sim-onchain-badge" class="badge allow">WHITELISTED</span>
+            </h3>
+            <div id="sim-onchain-kv" class="kv"></div>
+            <div id="sim-proof" class="proof-box"></div>
+          </div>
+        </div>
       </section>
     </main>
 
@@ -355,56 +436,54 @@
         return row;
       }
 
-      function renderEns(report) {
+      function renderEns(ens, sourceLabel) {
         const container = document.getElementById('ens-kv');
         container.replaceChildren();
 
         const ensLink = document.getElementById('ens-domain-link');
-        ensLink.href = 'https://app.ens.domains/' + encodeURIComponent(report.ens.name);
+        ensLink.href = 'https://app.ens.domains/' + encodeURIComponent(ens.name);
 
-        const maxEth = formatWeiToEth(report.ens.policy.maxSwapWei);
+        const maxEth = formatWeiToEth(ens.policy.maxSwapWei);
 
-        container.appendChild(createKvRow('ENS Name', report.ens.name));
+        container.appendChild(createKvRow('Data Source', sourceLabel));
+        container.appendChild(createKvRow('ENS Name', ens.name));
         container.appendChild(
           createKvRow(
             'Resolved Address',
-            report.ens.resolvedAddress || 'Unresolved',
-            report.ens.etherscanUrl || undefined,
+            ens.resolvedAddress || 'Unresolved',
+            ens.etherscanUrl || undefined,
           ),
         );
         container.appendChild(
-          createKvRow('policyguard.max_swap_wei', report.ens.policy.maxSwapWei + ' (' + maxEth + ' ETH)'),
+          createKvRow('policyguard.max_swap_wei', ens.policy.maxSwapWei + ' (' + maxEth + ' ETH)'),
         );
         container.appendChild(
           createKvRow(
             'policyguard.slippage_bps',
-            report.ens.policy.slippageBps + ' bps (' + (report.ens.policy.slippageBps / 100).toFixed(2) + '%)',
+            ens.policy.slippageBps + ' bps (' + (ens.policy.slippageBps / 100).toFixed(2) + '%)',
           ),
         );
         container.appendChild(
           createKvRow(
             'policyguard.allowed_router',
-            report.ens.policy.allowedRouter,
-            'https://sepolia.etherscan.io/address/' + report.ens.policy.allowedRouter,
+            ens.policy.allowedRouter,
+            'https://sepolia.etherscan.io/address/' + ens.policy.allowedRouter,
           ),
         );
         container.appendChild(
-          createKvRow('description', report.ens.policy.description || '—'),
+          createKvRow('description', ens.policy.description || '—'),
         );
       }
 
-      function renderQuote(report) {
+      function renderQuote(quote, amountInWei, swapRouter02, sourceLabel, blockNumber) {
         const container = document.getElementById('quote-kv');
         container.replaceChildren();
-
-        const allowed = (report.scenarios || []).find((s) => s.decision === 'ALLOW');
-        const quote = allowed ? allowed.quote : null;
         const poolLink = document.getElementById('pool-link');
 
         if (!quote) {
           poolLink.style.display = 'none';
           container.appendChild(
-            createKvRow('Status', 'No live quote in report — run npm run demo:policy'),
+            createKvRow('Status', 'Run a live simulation to query QuoterV2 on Sepolia'),
           );
           return;
         }
@@ -412,28 +491,30 @@
         poolLink.style.display = 'inline';
         poolLink.href = quote.poolEtherscanUrl;
 
+        container.appendChild(createKvRow('Quote Source', sourceLabel));
+        if (blockNumber) {
+          container.appendChild(createKvRow('Sepolia Block', blockNumber));
+        }
         container.appendChild(
           createKvRow('Pool Address (0.3%)', quote.poolAddress, quote.poolEtherscanUrl),
         );
+        container.appendChild(createKvRow('Amount In (wei)', amountInWei));
         container.appendChild(
-          createKvRow('Amount In (wei)', allowed.proposedSwap.amountInWei),
+          createKvRow('Live QuoterV2 Output', quote.amountOut + ' raw USDC units'),
         );
         container.appendChild(
-          createKvRow('Quoted Amount Out', quote.amountOut + ' raw USDC units'),
+          createKvRow('Enforced Min Out', (quote.amountOutMinimum || '—') + ' raw USDC units'),
         );
-        container.appendChild(
-          createKvRow('Min Out (with ENS slippage)', (quote.amountOutMinimum || '—') + ' raw USDC units'),
-        );
-        container.appendChild(
-          createKvRow('QuoterV2 Gas Estimate', quote.gasEstimate),
-        );
-        container.appendChild(
-          createKvRow(
-            'SwapRouter02',
-            report.contracts.uniswapV3SwapRouter02,
-            'https://sepolia.etherscan.io/address/' + report.contracts.uniswapV3SwapRouter02,
-          ),
-        );
+        container.appendChild(createKvRow('QuoterV2 Gas Estimate', quote.gasEstimate));
+        if (swapRouter02) {
+          container.appendChild(
+            createKvRow(
+              'SwapRouter02',
+              swapRouter02,
+              'https://sepolia.etherscan.io/address/' + swapRouter02,
+            ),
+          );
+        }
       }
 
       function renderBloxchainAccount(report) {
@@ -447,7 +528,7 @@
         if (!addr) {
           accountLink.style.display = 'none';
           container.appendChild(
-            createKvRow('Status', 'Dry-run mode — set BLOXCHAIN_ACCOUNT_ADDRESS in .env for live state'),
+            createKvRow('Status', 'No governed account configured in snapshot'),
           );
           return;
         }
@@ -461,51 +542,57 @@
           createKvRow('Governed BasicAccount', addr, accountLink.href),
         );
 
-        if (!acct) {
+        const allowedScenario = (report.scenarios || []).find((s) => s.decision === 'ALLOW');
+        const blockedScenario = (report.scenarios || []).find((s) => s.decision === 'BLOCK');
+
+        if (acct) {
+          container.appendChild(createKvRow('Initialized', String(acct.initialized)));
           container.appendChild(
-            createKvRow('Details', 'Run npm run demo:policy to populate full account inspection'),
+            createKvRow(
+              'Owner',
+              acct.owner,
+              'https://sepolia.etherscan.io/address/' + acct.owner,
+            ),
           );
-          return;
+          container.appendChild(
+            createKvRow(
+              'Recovery',
+              acct.recovery,
+              'https://sepolia.etherscan.io/address/' + acct.recovery,
+            ),
+          );
+          container.appendChild(
+            createKvRow('Broadcasters', (acct.broadcasters || []).join(', ') || 'None'),
+          );
+          container.appendChild(
+            createKvRow('Timelock Veto Window', acct.timeLockPeriodSec + ' sec (24h)'),
+          );
+          container.appendChild(
+            createKvRow(
+              'Signer Roles',
+              (acct.signerRoles || []).map((r) => r.roleName).join(', ') || 'None',
+            ),
+          );
         }
 
-        container.appendChild(createKvRow('Initialized', String(acct.initialized)));
-        container.appendChild(
-          createKvRow(
-            'Owner',
-            acct.owner,
-            'https://sepolia.etherscan.io/address/' + acct.owner,
-          ),
-        );
-        container.appendChild(
-          createKvRow(
-            'Recovery',
-            acct.recovery,
-            'https://sepolia.etherscan.io/address/' + acct.recovery,
-          ),
-        );
-        container.appendChild(
-          createKvRow('Broadcasters', (acct.broadcasters || []).join(', ') || 'None'),
-        );
-        container.appendChild(
-          createKvRow('Timelock Period', acct.timeLockPeriodSec + ' sec'),
-        );
-        container.appendChild(
-          createKvRow(
-            'Signer Roles',
-            (acct.signerRoles || []).map((r) => r.roleName).join(', ') || 'None',
-          ),
-        );
-        container.appendChild(
-          createKvRow(
-            'Interfaces',
-            'SecureOwnable=' +
-              acct.interfaces.secureOwnable +
-              ', RuntimeRBAC=' +
-              acct.interfaces.runtimeRBAC +
-              ', GuardController=' +
-              acct.interfaces.guardController,
-          ),
-        );
+        if (allowedScenario && allowedScenario.guardOutcome && allowedScenario.guardOutcome.etherscanUrl) {
+          container.appendChild(
+            createKvRow(
+              'Allowed Timelock Request Tx',
+              allowedScenario.guardOutcome.txHash,
+              allowedScenario.guardOutcome.etherscanUrl,
+            ),
+          );
+        }
+        if (blockedScenario && blockedScenario.guardOutcome && blockedScenario.guardOutcome.etherscanUrl) {
+          container.appendChild(
+            createKvRow(
+              'On-Chain Rejected Tx (TargetNotWhitelisted)',
+              blockedScenario.guardOutcome.txHash,
+              blockedScenario.guardOutcome.etherscanUrl,
+            ),
+          );
+        }
       }
 
       function renderBanner(report) {
@@ -530,27 +617,21 @@
         networkChip.className = 'badge allow';
         networkChip.textContent = 'Sepolia (11155111)';
 
-        const signerAddr = report.bloxchainAccount && report.bloxchainAccount.signerAddress;
-        if (signerAddr) {
-          walletChip.className = 'badge allow';
-          walletChip.textContent =
-            'Signer: ' + signerAddr.slice(0, 6) + '...' + signerAddr.slice(-4);
-        } else {
-          walletChip.className = 'badge block';
-          walletChip.textContent = 'Wallet Disconnected (Read-Only)';
-        }
+        walletChip.className = 'badge info';
+        walletChip.textContent = 'Read-Only Server (Zero Keys)';
 
         if (report.source === 'zero-key-fallback') {
           banner.className = 'banner';
           modeText.textContent =
-            'DEMO MODE (Zero-Key Fallback) — No artifacts/demo-run.json found; showing safe demo fallback.';
+            'DEMO MODE (Zero-Key Fallback Snapshot) — Simulator queries Sepolia RPC live with zero server keys.';
           return;
         }
 
         if (report.executionMode === 'live') {
           banner.className = 'banner live';
           modeText.textContent =
-            'LIVE SEPOLIA ON-CHAIN — Governed Account: ' + report.contracts.bloxchainGovernedAccount;
+            'LIVE SEPOLIA SNAPSHOT + LIVE RPC SIMULATOR — Governed Account: ' +
+            report.contracts.bloxchainGovernedAccount;
           if (report.contracts.bloxchainAccountEtherscanUrl) {
             const link = document.createElement('a');
             link.href = report.contracts.bloxchainAccountEtherscanUrl;
@@ -562,18 +643,40 @@
         } else {
           banner.className = 'banner';
           modeText.textContent =
-            'DRY-RUN (Ready for Bloxchain Address) — Set BLOXCHAIN_ACCOUNT_ADDRESS & PRIVATE_KEY in .env for live Sepolia txs.';
+            'DRY-RUN SNAPSHOT + LIVE RPC SIMULATOR — 100% read-only server.';
         }
       }
 
+      let currentReport = null;
+      let currentPreset = 'allowed';
+      let isSimulating = false;
+
       function renderSimulation(sim) {
-        const badge = document.getElementById('sim-badge');
-        badge.textContent = sim.decision;
-        badge.className = sim.decision === 'ALLOW' ? 'badge allow' : 'badge block';
+        const errorBanner = document.getElementById('sim-error');
+        errorBanner.style.display = 'none';
+        errorBanner.textContent = '';
+
+        const srcBadge = document.getElementById('sim-source-badge');
+        srcBadge.textContent = 'Live Sepolia RPC (Block ' + sim.blockNumber + ')';
+
+        // Refresh top ENS and Quote cards with live RPC values
+        renderEns(sim.ens, 'Live Sepolia RPC (Block ' + sim.blockNumber + ')');
+        renderQuote(
+          sim.quote,
+          sim.proposedSwap.amountInWei,
+          currentReport ? currentReport.contracts.uniswapV3SwapRouter02 : sim.ens.policy.allowedRouter,
+          'Live Sepolia QuoterV2 (eth_call)',
+          sim.blockNumber,
+        );
+
+        // Layer 1: Off-Chain ENS Policy Check
+        const offBadge = document.getElementById('sim-offchain-badge');
+        offBadge.textContent = sim.offChainCheck.decision;
+        offBadge.className = sim.offChainCheck.decision === 'ALLOW' ? 'badge allow' : 'badge block';
 
         const violationsEl = document.getElementById('sim-violations');
         violationsEl.replaceChildren();
-        for (const v of sim.violations) {
+        for (const v of sim.offChainCheck.violations) {
           const item = document.createElement('div');
           item.className = 'violation-item';
 
@@ -589,36 +692,76 @@
           violationsEl.appendChild(item);
         }
 
-        const kv = document.getElementById('sim-kv');
-        kv.replaceChildren();
-        kv.appendChild(createKvRow('Proposed Amount (wei)', sim.proposedSwap.amountInWei));
-        kv.appendChild(createKvRow('Proposed Router', sim.proposedSwap.routerAddress));
-        kv.appendChild(createKvRow('GuardController Target', sim.bloxchainCall.target));
-        kv.appendChild(createKvRow('Function Selector', sim.bloxchainCall.functionSelector));
-        kv.appendChild(createKvRow('Operation Type', sim.bloxchainCall.operationType));
-        kv.appendChild(createKvRow('Calldata Size', sim.bloxchainCall.calldataBytes + ' bytes'));
-
+        const offKv = document.getElementById('sim-offchain-kv');
+        offKv.replaceChildren();
+        offKv.appendChild(createKvRow('ENS Name', sim.ens.name));
+        offKv.appendChild(
+          createKvRow(
+            'Proposed Amount (wei)',
+            sim.proposedSwap.amountInWei + ' (' + formatWeiToEth(sim.proposedSwap.amountInWei) + ' ETH)',
+          ),
+        );
+        offKv.appendChild(createKvRow('Proposed Slippage', sim.proposedSwap.slippageBps + ' bps'));
+        offKv.appendChild(createKvRow('Proposed Router', sim.proposedSwap.routerAddress));
         if (sim.quote) {
-          kv.appendChild(createKvRow('Simulated Amount Out', sim.quote.amountOut));
-          kv.appendChild(createKvRow('Enforced Min Out', sim.quote.amountOutMinimum || '—'));
+          offKv.appendChild(createKvRow('Live QuoterV2 Output', sim.quote.amountOut + ' USDC raw'));
+          offKv.appendChild(createKvRow('Enforced Min Out', sim.quote.amountOutMinimum + ' USDC raw'));
         }
+
+        // Layer 2: On-Chain Bloxchain GuardController Check
+        const onBadge = document.getElementById('sim-onchain-badge');
+        if (sim.onChainGuardCheck.wouldRevertOnChain) {
+          onBadge.textContent = 'REVERTS ON-CHAIN';
+          onBadge.className = 'badge block';
+        } else {
+          onBadge.textContent = 'TARGET WHITELISTED';
+          onBadge.className = 'badge allow';
+        }
+
+        const onKv = document.getElementById('sim-onchain-kv');
+        onKv.replaceChildren();
+        onKv.appendChild(
+          createKvRow(
+            'Governed Account',
+            sim.onChainGuardCheck.accountAddress || 'Not configured',
+          ),
+        );
+        onKv.appendChild(createKvRow('Target Contract', sim.onChainGuardCheck.target));
+        onKv.appendChild(createKvRow('Function Selector', sim.onChainGuardCheck.selector));
+        onKv.appendChild(
+          createKvRow(
+            'Target Whitelisted On-Chain',
+            sim.onChainGuardCheck.targetWhitelisted === null
+              ? 'N/A'
+              : String(sim.onChainGuardCheck.targetWhitelisted),
+          ),
+        );
+        onKv.appendChild(
+          createKvRow(
+            'Timelock Veto Window',
+            sim.onChainGuardCheck.timeLockPeriodSec
+              ? sim.onChainGuardCheck.timeLockPeriodSec + ' sec (24h)'
+              : 'N/A',
+          ),
+        );
+        onKv.appendChild(createKvRow('Calldata Size', sim.bloxchainCall.calldataBytes + ' bytes'));
 
         const proofEl = document.getElementById('sim-proof');
         proofEl.replaceChildren();
         const title = document.createElement('strong');
-        title.textContent = 'Bloxchain GuardController Proof (' + sim.guardProof.mode.toUpperCase() + '): ';
+        title.textContent = 'On-Chain GuardController Status: ';
         const body = document.createElement('span');
-        body.textContent = sim.guardProof.summary;
+        body.textContent = sim.onChainGuardCheck.summary;
         proofEl.appendChild(title);
         proofEl.appendChild(body);
 
-        if (sim.guardProof.etherscanUrl) {
+        if (sim.onChainGuardCheck.etherscanUrl) {
           const space = document.createTextNode(' ');
           const txLink = document.createElement('a');
-          txLink.href = sim.guardProof.etherscanUrl;
+          txLink.href = sim.onChainGuardCheck.etherscanUrl;
           txLink.target = '_blank';
           txLink.rel = 'noreferrer';
-          txLink.textContent = 'View Sepolia Tx';
+          txLink.textContent = 'View Verified Sepolia Tx';
           proofEl.appendChild(space);
           proofEl.appendChild(txLink);
         }
@@ -633,48 +776,74 @@
         return data;
       }
 
-      let isSimulating = false;
-
       async function runSimulation(preset) {
         if (isSimulating) {
           return;
         }
         isSimulating = true;
+        currentPreset = preset;
+
         const buttons = document.querySelectorAll('.controls button');
+        const resolveBtn = document.getElementById('ens-resolve-btn');
+        const ensInput = document.getElementById('ens-input');
+
         for (const btn of buttons) {
           btn.disabled = true;
           btn.setAttribute('aria-pressed', btn.dataset.preset === preset ? 'true' : 'false');
         }
+        resolveBtn.disabled = true;
 
         try {
           const sim = await fetchJsonOrThrow('/api/simulate', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ preset }),
+            body: JSON.stringify({
+              preset,
+              ensName: ensInput.value.trim() || 'policyguard-nadir.eth',
+            }),
           });
           renderSimulation(sim);
         } catch (err) {
-          const proofEl = document.getElementById('sim-proof');
-          proofEl.textContent = 'Simulation error: ' + err.message;
+          const errorBanner = document.getElementById('sim-error');
+          errorBanner.style.display = 'block';
+          errorBanner.textContent = 'Live Sepolia RPC error: ' + err.message;
         } finally {
           isSimulating = false;
           for (const btn of buttons) {
             btn.disabled = false;
           }
+          resolveBtn.disabled = false;
         }
       }
 
       async function init() {
         const report = await fetchJsonOrThrow('/api/report');
+        currentReport = report;
+        const ensInput = document.getElementById('ens-input');
+        ensInput.value = report.ens.name || 'policyguard-nadir.eth';
+
         renderBanner(report);
-        renderEns(report);
-        renderQuote(report);
+        renderEns(report.ens, report.source === 'zero-key-fallback' ? 'Demo Fallback Snapshot' : 'Committed Sepolia Snapshot');
+        const allowed = (report.scenarios || []).find((s) => s.decision === 'ALLOW');
+        renderQuote(
+          allowed ? allowed.quote : null,
+          allowed ? allowed.proposedSwap.amountInWei : '1000000000000000',
+          report.contracts.uniswapV3SwapRouter02,
+          'Committed Sepolia Snapshot',
+          null,
+        );
         renderBloxchainAccount(report);
 
         const buttons = document.querySelectorAll('.controls button');
         for (const btn of buttons) {
           btn.addEventListener('click', () => runSimulation(btn.dataset.preset));
         }
+
+        const ensForm = document.getElementById('ens-form');
+        ensForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          runSimulation(currentPreset);
+        });
 
         await runSimulation('allowed');
       }

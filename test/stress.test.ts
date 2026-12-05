@@ -470,7 +470,7 @@ describe('Stress: Frontend & Dashboard Resilience', () => {
     assert.equal(responses[4]?.violations.length, 2);
   });
 
-  it('dashboard HTML contains valid JS syntax, double-click lock, wrong-chain guard, and wallet status', async () => {
+  it('dashboard HTML contains valid JS syntax, double-click lock, wrong-chain guard, ENS input, and dual-layer panels', async () => {
     const htmlPath = resolve(process.cwd(), 'src/dashboard/public/index.html');
     const html = await readFile(htmlPath, 'utf8');
     const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
@@ -481,7 +481,10 @@ describe('Stress: Frontend & Dashboard Resilience', () => {
 
     assert.ok(html.includes('isSimulating'));
     assert.ok(html.includes('Wrong Chain'));
-    assert.ok(html.includes('Wallet Disconnected'));
+    assert.ok(html.includes('Read-Only Server'));
+    assert.ok(html.includes('ens-input'));
+    assert.ok(html.includes('Layer 1: Off-Chain ENS Policy Check'));
+    assert.ok(html.includes('Layer 2: On-Chain Bloxchain GuardController Check'));
     assert.ok(html.includes('blocked_slippage'));
   });
 });
