@@ -434,9 +434,11 @@ export async function simulateSwapLiveForDashboard(
     !ensResult.policy.isComplete ||
     ensResult.policy.maxSwapWei === null ||
     ensResult.policy.slippageBps === null ||
-    ensResult.policy.allowedRouter === null
+    ensResult.policy.allowedRouter === null ||
+    ensResult.resolvedAddress === null
   ) {
     const details = [
+      ensResult.resolvedAddress === null ? 'missing: ETH address record' : null,
       ensResult.policy.missingRecords.length > 0
         ? `missing: ${ensResult.policy.missingRecords.join(', ')}`
         : null,
@@ -513,7 +515,7 @@ export async function simulateSwapLiveForDashboard(
     slippageBps = input.slippageBps;
   }
 
-  const recipient = ensResult.resolvedAddress ?? UNAUTHORIZED_ROUTER;
+  const recipient = ensResult.resolvedAddress;
   const effectiveSlippageBps = slippageBps ?? policy.slippageBps;
 
   const evaluation = evaluateSwapPolicy(policy, {
@@ -551,6 +553,14 @@ export async function simulateSwapLiveForDashboard(
           503,
           'POOL_NOT_FOUND',
           `Uniswap V3 Sepolia pool not found for WETH/USDC (fee=3000).`,
+        );
+      }
+
+      if (quoteRes.amountOut <= 0n) {
+        throw new HttpStatusError(
+          503,
+          'ZERO_LIQUIDITY_QUOTE',
+          `Uniswap V3 QuoterV2 returned zero output for WETH/USDC (fee=3000).`,
         );
       }
 
@@ -635,7 +645,7 @@ export async function simulateSwapLiveForDashboard(
               : null,
           summary:
             evaluation.decision === 'ALLOW'
-              ? `Target ${routerAddress} is whitelisted for ${bloxchainCall.functionSelector} on ${accountAddress}; execution queues a ${guardState.timeLockPeriodSec.toString()}s (24h) timelock veto window.`
+              ? `Target ${routerAddress} is whitelisted for ${bloxchainCall.functionSelector} on ${accountAddress}; execution queues a ${guardState.timeLockPeriodSec.toString()}s timelock veto window.`
               : `Target ${routerAddress} is whitelisted on-chain, but Layer 1 ENS PolicyEngine blocked this swap off-chain before signing/submission (timelock veto window: ${guardState.timeLockPeriodSec.toString()}s).`,
         };
       } else {
@@ -760,20 +770,41 @@ function sendJson(
   res.end(JSON.stringify(payload, null, 2));
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.length;
+    if (totalBytes > MAX_JSON_BODY_BYTES) {
+      throw new HttpStatusError(
+        413,
+        'PAYLOAD_TOO_LARGE',
+        'Request body exceeds 64 KiB limit.',
+      );
+    }
+    chunks.push(buf);
   }
   const raw = Buffer.concat(chunks).toString('utf8').trim();
   if (!raw) {
     return {};
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(raw) as unknown;
+    parsed = JSON.parse(raw) as unknown;
   } catch {
     throw new HttpStatusError(400, 'INVALID_JSON', 'Request body must be valid JSON.');
   }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new HttpStatusError(
+      400,
+      'INVALID_JSON',
+      'Request body must be a JSON object.',
+    );
+  }
+  return parsed as Record<string, unknown>;
 }
 
 /**

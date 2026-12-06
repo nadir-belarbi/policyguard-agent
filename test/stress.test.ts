@@ -13,12 +13,9 @@ import {
 import {
   type Address,
   type PublicClient,
-  createPublicClient,
   encodeErrorResult,
-  http,
   zeroAddress,
 } from 'viem';
-import { sepolia } from 'viem/chains';
 import {
   type EnsPolicy,
   type ProposedSwap,
@@ -28,7 +25,6 @@ import {
 } from '../src/agent/policyEngine.js';
 import { parseEnsPolicyRecords, resolveEnsPolicy } from '../src/core/ens.js';
 import {
-  PUBLIC_SEPOLIA_RPC_URL,
   PUBLIC_SEPOLIA_RPC_URLS,
   createVerifiedSepoliaClient,
 } from '../src/core/env.js';
@@ -299,11 +295,10 @@ describe('Stress: Bloxchain GuardController + RuntimeRBAC On-Chain Enforcement',
   });
 
   it('enforces NoPermission, TargetNotWhitelisted, and ResourceNotFound live on Sepolia GuardController', async () => {
-    const rpcUrl = process.env.SEPOLIA_RPC_URL?.trim() || PUBLIC_SEPOLIA_RPC_URL;
-    const client = createPublicClient({
-      chain: sepolia,
-      transport: http(rpcUrl),
-    });
+    const { client } = await createVerifiedSepoliaClient(
+      process.env.SEPOLIA_RPC_URL,
+      { allowPublicFallback: true },
+    );
 
     const swapCalldata = buildExactInputSingleCalldata({
       tokenIn: WETH,
@@ -422,7 +417,51 @@ describe('Stress: Bloxchain GuardController + RuntimeRBAC On-Chain Enforcement',
 });
 
 describe('Stress: Frontend & Dashboard Resilience', () => {
-  const server = createDashboardServer();
+  const server = createDashboardServer({
+    liveDeps: {
+      getClient: async () =>
+        ({
+          getBlockNumber: async () => 12_300_000n,
+        }) as unknown as PublicClient,
+      resolveEns: async ({ ensName }) => ({
+        ensName,
+        normalizedName: ensName.toLowerCase(),
+        resolvedAddress: OWNER_ADDRESS,
+        rawRecords: {
+          maxSwapWei: '10000000000000000',
+          slippageBps: '100',
+          allowedRouter: UNISWAP_V3_SEPOLIA_SWAP_ROUTER_02,
+          description: 'Concurrency stress policy',
+        },
+        policy: {
+          maxSwapWei: 10_000_000_000_000_000n,
+          slippageBps: 100,
+          allowedRouter: UNISWAP_V3_SEPOLIA_SWAP_ROUTER_02,
+          description: 'Concurrency stress policy',
+          missingRecords: [],
+          validationErrors: [],
+          isComplete: true,
+        },
+      }),
+      fetchQuote: async ({ tokenIn, tokenOut, amountIn, fee }) => ({
+        poolExists: true,
+        poolAddress: '0x6Ce0896eAE6D4BD668fDe41BB784548fb8F59b50',
+        tokenIn,
+        tokenOut,
+        fee,
+        amountIn,
+        amountOut: amountIn > 1_000_000_000_000_000n ? 2_335_000_000n : 46_770_000n,
+        sqrtPriceX96After: 1n,
+        initializedTicksCrossed: 1,
+        gasEstimate: 98_300n,
+      }),
+      inspectOnChainGuard: async () => ({
+        whitelistedTargets: [UNISWAP_V3_SEPOLIA_SWAP_ROUTER_02],
+        timeLockPeriodSec: 86_400n,
+        owner: OWNER_ADDRESS,
+      }),
+    },
+  });
   let baseUrl = '';
 
   before(async () => {

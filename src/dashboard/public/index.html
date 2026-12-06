@@ -176,6 +176,8 @@
         font-weight: 700;
         letter-spacing: 0.04em;
         text-transform: uppercase;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       .badge.allow {
@@ -406,6 +408,20 @@
     </main>
 
     <script>
+      function formatDurationLabel(secStr) {
+        const secs = Number(secStr);
+        if (!Number.isFinite(secs) || secs <= 0) {
+          return secStr + ' sec';
+        }
+        if (secs % 3600 === 0) {
+          return secStr + ' sec (' + (secs / 3600) + 'h)';
+        }
+        if (secs % 60 === 0) {
+          return secStr + ' sec (' + (secs / 60) + 'm)';
+        }
+        return secStr + ' sec';
+      }
+
       function formatWeiToEth(weiStr) {
         const wei = BigInt(weiStr);
         const whole = wei / 1000000000000000000n;
@@ -572,7 +588,7 @@
             createKvRow('Broadcasters', (acct.broadcasters || []).join(', ') || 'None'),
           );
           container.appendChild(
-            createKvRow('Timelock Veto Window', acct.timeLockPeriodSec + ' sec (24h)'),
+            createKvRow('Timelock Veto Window', formatDurationLabel(acct.timeLockPeriodSec)),
           );
           container.appendChild(
             createKvRow(
@@ -748,7 +764,7 @@
           createKvRow(
             'Timelock Veto Window',
             sim.onChainGuardCheck.timeLockPeriodSec
-              ? sim.onChainGuardCheck.timeLockPeriodSec + ' sec (24h)'
+              ? formatDurationLabel(sim.onChainGuardCheck.timeLockPeriodSec)
               : 'N/A',
           ),
         );
@@ -777,9 +793,15 @@
 
       async function fetchJsonOrThrow(url, init) {
         const res = await fetch(url, init);
-        const data = await res.json();
+        const text = await res.text();
+        let data = null;
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch {
+          throw new Error('HTTP ' + res.status + ' (non-JSON response)');
+        }
         if (!res.ok) {
-          throw new Error(data.error || 'HTTP ' + res.status);
+          throw new Error((data && data.error) || 'HTTP ' + res.status);
         }
         return data;
       }

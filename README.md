@@ -8,7 +8,7 @@
 - **Live Sepolia ENS Policy:** [`policyguard-nadir.eth`](https://app.ens.domains/policyguard-nadir.eth) stores `policyguard.max_swap_wei`, `policyguard.slippage_bps`, `policyguard.allowed_router`, and `description` with zero hardcoded fallbacks.
 - **Confirmed Allowed Action (Queues 24h Timelock Request):** [`0xee1166d8b800b4bcb998aff8d7edda62b158fdcbdf9e20b05728a3782dc006a9`](https://sepolia.etherscan.io/tx/0xee1166d8b800b4bcb998aff8d7edda62b158fdcbdf9e20b05728a3782dc006a9) (Sepolia block `12278516`) — calls `GuardController.executeWithTimeLock(...)` for whitelisted `SwapRouter02` (`0x04e45aaf`). The 24-hour (`86400s`) timelock is a deliberate safety veto window allowing the owner/recovery wallet to inspect and cancel a queued swap before funds settle.
 - **Confirmed Rejected Action (Reverted On-Chain: `TargetNotWhitelisted`):** [`0x7adcfaf319295b09b9d5e9017b97b96d2b36fa71b2c4ba13ef5b13c625e0f161`](https://sepolia.etherscan.io/tx/0x7adcfaf319295b09b9d5e9017b97b96d2b36fa71b2c4ba13ef5b13c625e0f161) (Sepolia block `12278517`) — proves Bloxchain `GuardController` reverts on-chain when an unwhitelisted router (`0x0000...dEaD`) is targeted.
-- **Reproducible Verification:** Run `npm run verify` (45 tests + lint + build) and `npm run verify:all` (live Sepolia ENS, Uniswap V3, Bloxchain, and demo audit).
+- **Reproducible Verification:** Run `npm run verify` (46 tests + lint + build) and `npm run verify:all` (live Sepolia ENS, Uniswap V3, Bloxchain, and demo audit).
 
 ## Architecture
 
@@ -26,7 +26,7 @@ flowchart LR
 
 | Layer | Where Enforced | What It Blocks | Verifiable Proof |
 |---|---|---|---|
-| **Layer 1 — Off-Chain Policy Engine** | [`src/agent/policyEngine.ts`](src/agent/policyEngine.ts#L102-L157) | Dynamic ENS economic limits (`policyguard.max_swap_wei`, `policyguard.slippage_bps`, `policyguard.allowed_router`) and zero-liquidity Uniswap V3 `QuoterV2` outputs before any transaction is signed. | 45 passing unit & adversarial boundary tests in [`test/policyEngine.test.ts`](test/policyEngine.test.ts) and [`test/stress.test.ts`](test/stress.test.ts). |
+| **Layer 1 — Off-Chain Policy Engine** | [`src/agent/policyEngine.ts`](src/agent/policyEngine.ts#L102-L157) | Dynamic ENS economic limits (`policyguard.max_swap_wei`, `policyguard.slippage_bps`, `policyguard.allowed_router`) and zero-liquidity Uniswap V3 `QuoterV2` outputs before any transaction is signed. | 46 passing unit & adversarial boundary tests in [`test/policyEngine.test.ts`](test/policyEngine.test.ts), [`test/agentLoop.test.ts`](test/agentLoop.test.ts), and [`test/stress.test.ts`](test/stress.test.ts). |
 | **Layer 2 — On-Chain Bloxchain Guardrails** | Deployed `BasicAccount` [`0x45C1c19fB1e109c9841D691a30FD672CA38e94EF`](https://sepolia.etherscan.io/address/0x45C1c19fB1e109c9841D691a30FD672CA38e94EF) (`GuardController` + `RuntimeRBAC` + `SecureOwnable`) | Cryptographic execution boundaries even if the agent is compromised: non-whitelisted target contracts (`TargetNotWhitelisted`), unregistered selectors (`ResourceNotFound`), unauthorized callers/roles (`NoPermission`), and a **24-hour (`86400s`) timelock veto window** before funds move. | Allowed timelock tx [`0xee1166...`](https://sepolia.etherscan.io/tx/0xee1166d8b800b4bcb998aff8d7edda62b158fdcbdf9e20b05728a3782dc006a9); reverted `TargetNotWhitelisted` tx [`0x7adcfa...`](https://sepolia.etherscan.io/tx/0x7adcfaf319295b09b9d5e9017b97b96d2b36fa71b2c4ba13ef5b13c625e0f161); live Sepolia revert tests in [`test/stress.test.ts`](test/stress.test.ts). |
 
 > **Honesty Note:** ENS numeric limits (`max_swap_wei`, `slippage_bps`) are enforced **off-chain** in `PolicyEngine`. The on-chain rejected transaction [`0x7adcfaf319295b09b9d5e9017b97b96d2b36fa71b2c4ba13ef5b13c625e0f161`](https://sepolia.etherscan.io/tx/0x7adcfaf319295b09b9d5e9017b97b96d2b36fa71b2c4ba13ef5b13c625e0f161) demonstrates Bloxchain's on-chain `TargetNotWhitelisted` backstop (not an on-chain numeric cap revert).
@@ -43,10 +43,10 @@ flowchart LR
 | **Uniswap V3** | Pool check (`Factory.getPool`) & `QuoterV2.quoteExactInputSingle` simulation (`getSepoliaQuote`) | [src/core/uniswap.ts](src/core/uniswap.ts#L135-L199) |
 | **Uniswap V3** | `SwapRouter02.exactInputSingle` calldata encoding without `deadline` (`buildExactInputSingleCalldata`) | [src/core/uniswap.ts](src/core/uniswap.ts#L204-L235) |
 | **Bloxchain Protocol** | Governed account inspection via `SecureOwnable`, `RuntimeRBAC`, `GuardController` (`inspectGovernedAccount`) | [src/core/bloxchain.ts](src/core/bloxchain.ts#L47-L166) |
-| **Bloxchain Protocol** | Off-chain policy evaluation, `GuardController` payload prep, & live `executeWithTimeLock` + `explainError` | [src/agent/policyEngine.ts](src/agent/policyEngine.ts#L102-L437) |
-| **Bloxchain Protocol** | Automated `BasicFactory.cloneBlox`, `GuardController` config batch, & `RuntimeRBAC` role batch | [src/scripts/setup-bloxchain.ts](src/scripts/setup-bloxchain.ts#L206-L448) |
-| **Agent Loop & Live UI** | Deterministic autonomous rebalance loop (`runAgentCycle`, `artifacts/agent-log.jsonl`) | [src/agent/loop.ts](src/agent/loop.ts#L65-L322) |
-| **Agent Loop & Live UI** | Read-only live Sepolia RPC simulator (`simulateSwapLiveForDashboard`) & `/health` server | [src/dashboard/server.ts](src/dashboard/server.ts#L382-L872) |
+| **Bloxchain Protocol** | Off-chain policy evaluation, `GuardController` payload prep, & live `executeWithTimeLock` + `explainError` | [src/agent/policyEngine.ts](src/agent/policyEngine.ts#L102-L447) |
+| **Bloxchain Protocol** | Automated `BasicFactory.cloneBlox`, `GuardController` config batch, & `RuntimeRBAC` role batch | [src/scripts/setup-bloxchain.ts](src/scripts/setup-bloxchain.ts#L206-L451) |
+| **Agent Loop & Live UI** | Deterministic autonomous rebalance loop (`runAgentCycle`, `artifacts/agent-log.jsonl`) | [src/agent/loop.ts](src/agent/loop.ts#L65-L336) |
+| **Agent Loop & Live UI** | Read-only live Sepolia RPC simulator (`simulateSwapLiveForDashboard`) & `/health` server | [src/dashboard/server.ts](src/dashboard/server.ts#L382-L903) |
 
 ## Live Ethereum Sepolia Deployments & Verifiable Proofs
 
@@ -92,7 +92,7 @@ Example live Sepolia output (`npm run agent:loop -- --once`):
 # 1. Install dependencies
 npm install
 
-# 2. Run typecheck, linter, unit + adversarial stress tests (45 tests), and production build
+# 2. Run typecheck, linter, unit + adversarial stress tests (46 tests), and production build
 npm run verify
 
 # 3. Run full live Sepolia verification suite (ENS, Uniswap V3, Bloxchain, and demo)

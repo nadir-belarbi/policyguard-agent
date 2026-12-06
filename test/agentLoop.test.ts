@@ -97,6 +97,88 @@ describe('Autonomous Agent Decision Loop (runAgentCycle)', () => {
     }
   });
 
+  it('never submits Layer-1-blocked proposals to executeGuard even when execute=true', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'policyguard-loop-exec-'));
+    const logPath = join(tempDir, 'agent-log.jsonl');
+    const submittedProposalTargets: string[] = [];
+
+    try {
+      const entries = await runAgentCycle({
+        cycle: 1,
+        ensName: 'policyguard-nadir.eth',
+        execute: true,
+        accountAddress: '0x45C1c19fB1e109c9841D691a30FD672CA38e94EF',
+        privateKey: `0x${'22'.repeat(32)}`,
+        rpcUrl: 'https://sepolia.gateway.tenderly.co',
+        logPath,
+        deps: {
+          now: () => '2026-12-06T00:00:00.000Z',
+          resolveEns: async ({ ensName }) => ({
+            ensName,
+            normalizedName: ensName,
+            resolvedAddress: OWNER_ADDR,
+            rawRecords: {
+              maxSwapWei: '10000000000000000',
+              slippageBps: '100',
+              allowedRouter: UNISWAP_V3_SEPOLIA_SWAP_ROUTER_02,
+              description: 'Test ENS policy',
+            },
+            policy: {
+              maxSwapWei: 10_000_000_000_000_000n,
+              slippageBps: 100,
+              allowedRouter: UNISWAP_V3_SEPOLIA_SWAP_ROUTER_02,
+              description: 'Test ENS policy',
+              missingRecords: [],
+              validationErrors: [],
+              isComplete: true,
+            },
+          }),
+          quoteFetcher: async ({ tokenIn, tokenOut, amountIn, fee }) => ({
+            poolExists: true,
+            poolAddress: POOL_ADDR,
+            tokenIn,
+            tokenOut,
+            fee,
+            amountIn,
+            amountOut: 46_000_000n,
+            sqrtPriceX96After: 1n,
+            initializedTicksCrossed: 1,
+            gasEstimate: 95_000n,
+          }),
+          executeGuard: async ({ prepared, accountAddress }) => {
+            assert.equal(prepared.evaluation.decision, 'ALLOW');
+            assert.equal(
+              accountAddress,
+              '0x45C1c19fB1e109c9841D691a30FD672CA38e94EF',
+            );
+            submittedProposalTargets.push(
+              prepared.evaluation.proposedSwap.routerAddress,
+            );
+            return {
+              mode: 'live',
+              accountAddress: accountAddress ?? null,
+              action: 'EXECUTED_TIMELOCK_REQUEST',
+              txHash: `0x${'ab'.repeat(32)}`,
+              note: 'Stubbed live execution',
+            };
+          },
+        },
+      });
+
+      assert.equal(submittedProposalTargets.length, 1);
+      assert.equal(entries[0]?.decision, 'ALLOW');
+      assert.equal(entries[0]?.guardAction, 'EXECUTED_TIMELOCK_REQUEST');
+      assert.equal(entries[1]?.decision, 'BLOCK');
+      assert.equal(entries[1]?.guardAction, 'DRY_RUN_BLOCKED');
+      assert.equal(entries[2]?.decision, 'BLOCK');
+      assert.equal(entries[2]?.guardAction, 'DRY_RUN_BLOCKED');
+      assert.equal(entries[3]?.decision, 'BLOCK');
+      assert.equal(entries[3]?.guardAction, 'DRY_RUN_BLOCKED');
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('refuses to evaluate trades when ENS policy is incomplete', async () => {
     const tempDir = await mkdtemp(join(tmpdir(), 'policyguard-loop-bad-'));
     const logPath = join(tempDir, 'agent-log.jsonl');

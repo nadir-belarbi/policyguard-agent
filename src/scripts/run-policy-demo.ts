@@ -152,7 +152,15 @@ async function main(): Promise<void> {
     description: ensResult.policy.description,
   };
 
-  const recipient = ensResult.resolvedAddress ?? UNAUTHORIZED_ROUTER;
+  if (!ensResult.resolvedAddress) {
+    console.error(
+      `ENS name "${ensResult.normalizedName}" has no resolved ETH address; refusing to default swap recipient.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  const recipient = ensResult.resolvedAddress;
   const bloxchainCreds = resolveOptionalBloxchainCredentials();
   const executionMode =
     bloxchainCreds.accountAddress && bloxchainCreds.privateKey
@@ -277,8 +285,14 @@ async function main(): Promise<void> {
         targetArtifactPath = resolve(artifactsDir, 'demo-run-dry.json');
         relativeArtifactPath = 'artifacts/demo-run-dry.json';
       }
-    } catch {
-      // No existing live artifact to protect
+    } catch (error: unknown) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.warn(
+          `[demo:policy] Could not inspect existing artifact (${msg}); writing to ${relativeArtifactPath}.`,
+        );
+      }
     }
   }
 

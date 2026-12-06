@@ -83,6 +83,16 @@ async function main(): Promise<void> {
         }
       }
     }
+
+    const multilineEmptyCatchRegex =
+      /\bcatch(?:\s*\([^)]*\))?\s*\{(?:\s|\/\/[^\n]*|\/\*[\s\S]*?\*\/)*\}/g;
+    for (const match of content.matchAll(multilineEmptyCatchRegex)) {
+      const index = match.index ?? 0;
+      const lineNumber = content.slice(0, index).split(/\r?\n/).length;
+      violations.push(
+        `${rel}:${lineNumber} [no-empty-catch] Disallowed empty or comment-only catch block.`,
+      );
+    }
   }
 
   if (violations.length > 0) {

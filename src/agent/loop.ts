@@ -170,9 +170,15 @@ export async function runAgentCycle(params: {
     description: ensResult.policy.description,
   };
 
-  const recipient = ensResult.resolvedAddress ?? UNAUTHORIZED_ROUTER;
+  if (!ensResult.resolvedAddress && !params.proposals) {
+    throw new Error(
+      `ENS name "${ensResult.normalizedName}" has no resolved ETH address; refusing to default swap recipient.`,
+    );
+  }
+
   const proposals =
-    params.proposals ?? buildDefaultProposals(policy, recipient);
+    params.proposals ??
+    buildDefaultProposals(policy, ensResult.resolvedAddress as Address);
 
   const entries: AgentDecisionLogEntry[] = [];
 
@@ -185,12 +191,20 @@ export async function runAgentCycle(params: {
       rpcUrl: params.rpcUrl,
     });
 
-    const outcome = await executeGuard({
-      prepared,
-      accountAddress: params.execute ? params.accountAddress : undefined,
-      privateKey: params.execute ? params.privateKey : undefined,
-      rpcUrl: params.execute ? params.rpcUrl : undefined,
-    });
+    const outcome: OnChainGuardOutcome =
+      prepared.evaluation.decision === 'BLOCK'
+        ? {
+            mode: 'dry-run',
+            accountAddress: null,
+            action: 'DRY_RUN_BLOCKED',
+            note: 'Blocked off-chain by Layer 1 ENS PolicyEngine before signing or on-chain submission.',
+          }
+        : await executeGuard({
+            prepared,
+            accountAddress: params.execute ? params.accountAddress : undefined,
+            privateKey: params.execute ? params.privateKey : undefined,
+            rpcUrl: params.execute ? params.rpcUrl : undefined,
+          });
 
     entries.push({
       timestamp: now(),

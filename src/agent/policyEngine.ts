@@ -387,8 +387,11 @@ export async function executeOrSimulateWithBloxchain(params: {
     };
   } catch (error: unknown) {
     const explained = explainError(error);
-    const revertReason = `${explained.errorName}: ${explained.message}`;
+    const revertReason = explained.message.startsWith(`${explained.errorName}:`)
+      ? explained.message
+      : `${explained.errorName}: ${explained.message}`;
     if (prepared.evaluation.decision === 'BLOCK') {
+      let broadcastFallbackDetail = '';
       if (broadcastBlockedProof) {
         try {
           const revertedTx = await guardController.executeWithTimeLock(
@@ -401,19 +404,26 @@ export async function executeOrSimulateWithBloxchain(params: {
             { from: account.address, gas: 500_000n, simulationMode: 'skip' },
           );
           const revertedReceipt = await revertedTx.wait();
-          return {
-            mode: 'live',
-            accountAddress,
-            action: 'REJECTED_ON_CHAIN',
-            txHash: revertedTx.hash,
-            blockNumber: revertedReceipt.blockNumber.toString(),
-            gasUsed: revertedReceipt.gasUsed.toString(),
-            etherscanUrl: `https://sepolia.etherscan.io/tx/${revertedTx.hash}`,
-            revertReason,
-            note: 'Bloxchain GuardController rejected the unauthorized/unwhitelisted execution on-chain (verified reverted Sepolia tx).',
-          };
-        } catch {
-          // RPC refused to broadcast reverting tx; fall back to pre-flight revert proof
+          if (revertedReceipt.status === 'reverted') {
+            return {
+              mode: 'live',
+              accountAddress,
+              action: 'REJECTED_ON_CHAIN',
+              txHash: revertedTx.hash,
+              blockNumber: revertedReceipt.blockNumber.toString(),
+              gasUsed: revertedReceipt.gasUsed.toString(),
+              etherscanUrl: `https://sepolia.etherscan.io/tx/${revertedTx.hash}`,
+              revertReason,
+              note: 'Bloxchain GuardController rejected the unauthorized/unwhitelisted execution on-chain (verified reverted Sepolia tx).',
+            };
+          }
+          broadcastFallbackDetail = ` (unexpected broadcast status=${revertedReceipt.status})`;
+        } catch (broadcastError: unknown) {
+          const broadcastMsg =
+            broadcastError instanceof Error
+              ? broadcastError.message
+              : String(broadcastError);
+          broadcastFallbackDetail = ` (RPC declined reverted tx broadcast: ${broadcastMsg.slice(0, 120)})`;
         }
       }
 
@@ -422,7 +432,7 @@ export async function executeOrSimulateWithBloxchain(params: {
         accountAddress,
         action: 'REJECTED_ON_CHAIN',
         revertReason,
-        note: 'Bloxchain GuardController rejected the unauthorized/unwhitelisted execution on-chain as expected.',
+        note: `Bloxchain GuardController rejected the unauthorized/unwhitelisted execution on-chain as expected.${broadcastFallbackDetail}`,
       };
     }
 
